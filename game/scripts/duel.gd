@@ -222,7 +222,7 @@ func _shoot_order(target: CharacterBody3D) -> Array:
 		var word: String = ANIMAL_WORDS[target.form]
 		return [target, "Shoot the %s" % word, "Shoot at the %s" % word]
 	var colour: String = TEAMS[i]["word"]
-	return [target, "Shoot the %s wizard" % colour, "Shoot at the %s wizard" % colour]
+	return [target, "Shoot the %s witch" % colour, "Shoot at the %s witch" % colour]
 
 
 func _nearest(me: Node3D, things: Array) -> Node3D:
@@ -284,7 +284,7 @@ func _on_bonked(target: Node3D, caster: Node3D) -> void:
 
 func _on_potion(drinker: Node3D) -> void:
 	var t := heroes.find(drinker)
-	_log("%s drank a potion and is a wizard again" % TEAMS[t]["name"])
+	_log("%s drank a potion and is a witch again" % TEAMS[t]["name"])
 	_targets[t] = null
 
 
@@ -383,7 +383,7 @@ func _build_card(i: int, cell: Rect2) -> void:
 	swatch.add_theme_stylebox_override("panel", _style(TEAMS[i]["color"], 4))
 	strip.add_child(swatch)
 	_label("%s'S EYES" % TEAMS[i]["name"], 15, MUTED, strip, Vector2(32, 8), 200)
-	_forms.append(_label("WIZARD", 15, MUTED, strip, Vector2(200, 8), 120))
+	_forms.append(_label("WITCH", 15, MUTED, strip, Vector2(200, 8), 120))
 	_orders.append(_label("", 26, TEXT, strip, Vector2(32, 28), cell.size.x - 300))
 	var chips := {}
 	for k in KEY_CHIPS.size():
@@ -408,8 +408,8 @@ func _build_scoreboard(count: int) -> void:
 	board.add_theme_stylebox_override("panel", _style(Color(0.12, 0.12, 0.17), 14))
 	add_child(board)
 	var wide := count <= 2
-	_label("WIZARD DUEL", 22 if wide else 18, MUTED, board, Vector2(30, 24))
-	_label("each wizard is its own GI", 16, MUTED, board, Vector2(30, 54), 260)
+	_label("WITCH DUEL", 22 if wide else 18, MUTED, board, Vector2(30, 24))
+	_label("each witch is its own GI", 16, MUTED, board, Vector2(30, 54), 260)
 	_clock_label = _label("3:00", 72 if wide else 48, TEXT, board, Vector2(30, 84))
 	for i in count:
 		var pos := Vector2(520 + 330 * i, 40) if wide else Vector2(30, 200 + 60 * i)

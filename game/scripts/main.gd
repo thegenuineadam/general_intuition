@@ -49,7 +49,7 @@ const KEY_BOXES := [
 	["SPACE", "Space"], ["SHIFT", "ShiftLeft"], ["CLICK", "MouseLeft"],
 ]
 const FORM_HINTS := [
-	"WIZARD  -  run, jump, click casts a spell",
+	"WITCH  -  run, jump, click casts a spell",
 	"BROOM  -  fly: Space up, Shift down",
 	"CAT  -  small, quick, fits under tables",
 ]
@@ -296,7 +296,7 @@ func _build_layout() -> void:
 	add_child(bar)
 	_step = _label("", 22, MUTED, bar, Vector2(32, 26), GAME_W - 110)
 	_order = _label("", 44, TEXT, bar, Vector2(32, 62), GAME_W - 110)
-	_label("WIZARD GI  -  played live by General Intuition", 18, MUTED, bar, Vector2(32, 182), GAME_W - 110)
+	_label("WITCH GI  -  played live by General Intuition", 18, MUTED, bar, Vector2(32, 182), GAME_W - 110)
 
 	# Right panel: what GI sees and does.
 	var x := GAME_W + 20.0

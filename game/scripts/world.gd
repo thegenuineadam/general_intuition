@@ -24,6 +24,7 @@ extends Node3D
 signal troll_died
 
 const Look = preload("res://scripts/look.gd")
+const Backdrop = preload("res://scripts/backdrop.gd")
 
 const STONE := Color(0.56, 0.54, 0.51)
 const DARK_STONE := Color(0.36, 0.34, 0.33)
@@ -84,6 +85,8 @@ var _ledge_parapet: MeshInstance3D
 
 func _ready() -> void:
 	add_child(Look.environment())
+	# Hills, a lake, pine forest and a far castle around the whole route (no collision).
+	add_child(Backdrop.build(Vector2(-13, -26), Vector2(241, 112), 0.0))
 	_guides = Node3D.new()
 	add_child(_guides)
 	_build_courtyard()

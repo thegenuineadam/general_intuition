@@ -78,6 +78,12 @@ func steer(text: String) -> void:
 		_send(83, text.to_utf8_buffer())   # "S"
 
 
+## Make GI forget what it has seen (it keeps its instruction).
+func reset() -> void:
+	if live:
+		_send(82, PackedByteArray())   # "R"
+
+
 ## Tell the bridge to end the session.
 func quit() -> void:
 	if live:

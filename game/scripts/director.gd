@@ -75,8 +75,61 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 
 
 ## Start the game at a step. Earlier steps are finished at once (for testing).
+## Route help: when GI makes no progress toward its target for STUCK_SECONDS,
+## turn the hero (only the facing) toward the next floor arrow, then let GI
+## carry on. GI still does all the moving, jumping and shooting.
+const STUCK_SECONDS := 4.0
+const TURN_SPEED := 2.0          # radians a second while helping
+var assisting := false
+var _best := INF
+var _stuck_for := 0.0
+
+
+func _route_aim(s: Dictionary) -> Vector3:
+	var at: Vector3 = player.global_position
+	if s.has("path"):
+		var points: Array = s["path"]
+		var nearest := 0
+		for i in points.size():
+			if at.distance_to(points[i]) < at.distance_to(points[nearest]):
+				nearest = i
+		var next: int = mini(nearest + 1, points.size() - 1)
+		if at.distance_to(points[next]) > 2.0:
+			return points[next]
+	return s["target"].global_position if is_instance_valid(s["target"]) else at
+
+
+func _route_help(s: Dictionary, delta: float) -> void:
+	var aim := _route_aim(s)
+	var d: float = player.global_position.distance_to(aim)
+	if is_instance_valid(s["target"]):
+		d = player.global_position.distance_to(s["target"].global_position)
+	if d < _best - 1.0:
+		_best = d
+		_stuck_for = 0.0
+		assisting = false
+		return
+	_stuck_for += delta
+	if _stuck_for < STUCK_SECONDS:
+		return
+	assisting = true
+	var to := aim - player.global_position
+	to.y = 0.0
+	if to.length() < 0.5:
+		return
+	var want := atan2(-to.x, -to.z)
+	var diff := wrapf(want - player.rotation.y, -PI, PI)
+	player.rotation.y += clampf(diff, -TURN_SPEED * delta, TURN_SPEED * delta)
+	if absf(diff) < 0.15:
+		# Facing the way now: give GI a fresh few seconds before helping again.
+		_stuck_for = 0.0
+		_best = d
+		assisting = false
+
+
 func start(at_step := 0) -> void:
 	_started_ms = Time.get_ticks_msec()
+	link.reset()   # forget the intro: start fresh on the first order
 	for i in at_step:
 		_complete(steps[i], true)
 	if at_step > 0:
@@ -96,6 +149,9 @@ func _go_home(s: Dictionary) -> void:
 
 
 func _begin(n: int) -> void:
+	_best = INF
+	_stuck_for = 0.0
+	assisting = false
 	step = n
 	var s: Dictionary = steps[n]
 	world.mark(s["target"], s["height"])
@@ -170,6 +226,8 @@ func _complete(s: Dictionary, quick := false) -> void:
 			world.close_gate("exit", quick)    # no way back up the ramp
 			player.set_form(Player.Form.BROOM)
 			form_changed.emit(player.form)
+			if not quick:
+				link.reset()   # a new body: let GI start fresh
 		"ring":
 			world.pass_ring(s["ring"])
 		"land":
@@ -179,6 +237,8 @@ func _complete(s: Dictionary, quick := false) -> void:
 				player.frozen_for = 1.2
 			player.set_form(Player.Form.CAT)
 			form_changed.emit(player.form)
+			if not quick:
+				link.reset()   # a new body: let GI start fresh
 		"hall":
 			world.close_gate("hall", quick)
 			world.hide_brown_door()
@@ -189,6 +249,8 @@ func _complete(s: Dictionary, quick := false) -> void:
 				world.puff(player.global_position + Vector3.UP * 0.5, World.GREEN)
 			player.set_form(Player.Form.WIZARD)
 			form_changed.emit(player.form)
+			if not quick:
+				link.reset()   # a new body: let GI start fresh
 
 
 func _physics_process(delta: float) -> void:
@@ -197,6 +259,7 @@ func _physics_process(delta: float) -> void:
 	var s: Dictionary = steps[step]
 	if player.global_position.y < FALL_LIMIT:
 		_go_home(s)
+	_route_help(s, delta)
 	if _is_done(s):
 		_complete(s)
 		if step == steps.size() - 1:

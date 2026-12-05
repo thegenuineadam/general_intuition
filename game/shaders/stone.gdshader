@@ -1,0 +1,79 @@
+// Castle stone, drawn by maths in world space, so any box or cylinder can use it.
+//   walls:  blocks in running bond (each row shifted half a block)
+//   floors: big flagstones (or planks, for the wooden floor)
+// Each block gets its own shade, grain and chipped lighter edges; grooves
+// between blocks are sunk in with bump mapping; walls get darker grime near
+// the ground. (Per-cell shading like Peccy in Seattle's street ground.)
+shader_type spatial;
+render_mode blend_mix, cull_back, diffuse_burley;
+
+#include "res://shaders/noise.gdshaderinc"
+
+uniform vec3 base_color : source_color = vec3(0.56, 0.54, 0.51);
+uniform vec3 mortar_color : source_color = vec3(0.28, 0.27, 0.26);
+uniform vec2 block_size = vec2(1.2, 0.5);    // wall blocks: width, height (metres)
+uniform vec2 floor_size = vec2(1.4, 1.1);    // floor stones (or planks: long and thin)
+uniform float variation = 0.16;              // how much one block differs from the next
+uniform float grain_amount = 0.3;
+uniform float grime = 0.35;
+uniform float groove_width = 0.035;          // metres
+uniform float bump_depth = 0.012;            // metres
+
+varying vec3 world_pos;
+varying vec3 world_normal;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	vec3 n = abs(world_normal);
+	bool is_floor = n.y > 0.7;
+	vec2 p;
+	vec2 size;
+	if (is_floor) {
+		p = world_pos.xz;
+		size = floor_size;
+	} else if (n.x > n.z) {
+		p = world_pos.zy;
+		size = block_size;
+	} else {
+		p = world_pos.xy;
+		size = block_size;
+	}
+
+	// Which block are we on, and how far from its edge (in metres)?
+	vec2 q = p / size;
+	float row = floor(q.y);
+	q.x += mod(row, 2.0) * 0.5;
+	vec2 cell = floor(q);
+	vec2 f = fract(q);
+	vec2 edge = min(f, 1.0 - f) * size;
+	float to_edge = min(edge.x, edge.y);
+	// Wobble the groove a little so it is not ruler-straight.
+	float wobble = (vnoise(p * 6.0) - 0.5) * 0.02;
+	float groove = 1.0 - smoothstep(groove_width * 0.4, groove_width, to_edge + wobble);
+
+	float id = hash12(cell);
+	float grain = fbm(p * 2.5 + id * 13.0);
+	float speck = vnoise(p * 45.0);
+
+	vec3 col = base_color * (1.0 + (id - 0.5) * 2.0 * variation);
+	col *= mix(vec3(0.97, 1.0, 1.03), vec3(1.04, 1.0, 0.95), hash12(cell + 7.0));   // warm or cool stones
+	col *= 1.0 - grain_amount * 0.5 + grain_amount * grain;
+	col *= 0.94 + 0.12 * speck;
+	col *= 1.0 + 0.1 * (1.0 - smoothstep(groove_width, groove_width * 3.0, to_edge));  // worn edges
+	col = mix(col, mortar_color, groove);
+	if (!is_floor) {
+		// Grime and damp creep up from the ground.
+		float dirt = 1.0 - smoothstep(0.0, 1.8 + grain, world_pos.y);
+		col *= 1.0 - grime * dirt;
+	}
+	ALBEDO = col;
+	ROUGHNESS = mix(0.82, 1.0, groove) - speck * 0.08;
+
+	float height = (1.0 - groove) * (0.6 + 0.4 * grain) - speck * 0.1;
+	NORMAL = bump_normal(VERTEX, NORMAL, height * bump_depth);
+	AO = mix(1.0, 0.55, groove);
+}

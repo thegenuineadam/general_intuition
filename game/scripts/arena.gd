@@ -48,6 +48,13 @@ func _mat(color: Color, glow := 0.0) -> StandardMaterial3D:
 	return m
 
 
+## Shaded stone for the arena's stone colours, plain paint for the rest.
+func _surface(color: Color) -> Material:
+	if color in [STONE, DARK_STONE]:
+		return Look.stone(color, Vector2(0.9, 0.45), Vector2(1.6, 1.6))
+	return _mat(color)
+
+
 func _mesh(mesh: Mesh, material: Material, pos: Vector3, parent: Node3D = null) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
@@ -78,7 +85,7 @@ func _solid(pos: Vector3, shape: Shape3D, mesh: Mesh, color: Color) -> StaticBod
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	_mesh(mesh, _mat(color), Vector3.ZERO, body)
+	_mesh(mesh, _surface(color), Vector3.ZERO, body)
 	add_child(body)
 	return body
 
@@ -89,8 +96,8 @@ func _build() -> void:
 	floor_shape.radius = RADIUS + 2.0
 	floor_shape.height = 1.0
 	_solid(Vector3(0, -0.5, 0), floor_shape, _cylinder(RADIUS + 2.0, RADIUS + 2.0, 1.0), STONE)
-	_mesh(_cylinder(9.0, 9.0, 0.02), _mat(DARK_STONE), Vector3(0, 0.01, 0))
-	_mesh(_cylinder(8.4, 8.4, 0.03), _mat(STONE), Vector3(0, 0.02, 0))
+	_mesh(_cylinder(9.0, 9.0, 0.02), _surface(DARK_STONE), Vector3(0, 0.01, 0))
+	_mesh(_cylinder(8.4, 8.4, 0.03), _surface(STONE), Vector3(0, 0.02, 0))
 
 	# The outer wall: 36 stone blocks in a ring, with towers between.
 	for i in 36:
@@ -105,7 +112,7 @@ func _build() -> void:
 	for i in 6:
 		var angle := TAU * i / 6.0 + 0.26
 		var spot := Vector3(cos(angle), 0, sin(angle)) * (RADIUS + 2.5)
-		_mesh(_cylinder(1.8, 1.8, 9.0), _mat(DARK_STONE), spot + Vector3(0, 4.5, 0))
+		_mesh(_cylinder(1.8, 1.8, 9.0), _surface(DARK_STONE), spot + Vector3(0, 4.5, 0))
 		_mesh(_cylinder(0.0, 2.3, 4.0), _mat(Color(0.26, 0.25, 0.3)), spot + Vector3(0, 11.0, 0))
 	# Invisible wall high above the ring, so a jumping frog cannot leave.
 	for i in 24:
@@ -137,7 +144,7 @@ func _build() -> void:
 	water.roughness = 0.05
 	water.metallic = 0.3
 	_mesh(_cylinder(2.3, 2.3, 0.05), water, Vector3(0, 0.82, 0))
-	_mesh(_cylinder(0.3, 0.4, 2.2), _mat(STONE), Vector3(0, 1.5, 0))
+	_mesh(_cylinder(0.3, 0.4, 2.2), _surface(STONE), Vector3(0, 1.5, 0))
 
 	# Four green potions near the wall, between the pillars.
 	for i in 4:
@@ -195,6 +202,7 @@ func spawn_bolt(origin: Vector3, direction: Vector3, caster: Node3D) -> void:
 	lamp.light_energy = 2.0
 	lamp.omni_range = 4.0
 	bolt.add_child(lamp)
+	bolt.add_child(Look.sparkles(Color(0.8, 0.95, 1.0)))
 	_bolts.append(bolt)
 
 
@@ -216,6 +224,7 @@ func puff(at: Vector3, color: Color) -> void:
 	var material := _mat(color, 3.0)
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var ball := _mesh(_sphere(0.5), material, at)
+	Look.burst(self, at, color)
 	var grow := create_tween()
 	grow.set_parallel(true)
 	grow.tween_property(ball, "scale", Vector3(4, 4, 4), 0.7)

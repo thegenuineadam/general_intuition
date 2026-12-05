@@ -33,7 +33,7 @@ const JUMP := [8.5, 0.0, 7.5, 12.0, 6.0]
 const NAVY := Color(0.12, 0.12, 0.2)
 const SKIN := Color(0.95, 0.8, 0.68)
 const WOOD := Color(0.4, 0.26, 0.14)
-const STRAW := Color(0.7, 0.58, 0.38)
+const STRAW := Color(0.42, 0.32, 0.2)   # dark twigs: a pale tail read as "yellow" to GI
 const FUR := Color(0.16, 0.16, 0.18)
 const FROG_SKIN := Color(0.42, 0.4, 0.22)   # dull olive: GI may be told to find a GREEN potion
 const WOOL := Color(0.95, 0.94, 0.9)
@@ -228,10 +228,31 @@ func _make_wizard(lift := 0.0) -> Node3D:
 	scarf.outer_radius = 0.27
 	_part(root, scarf, Color(0.92, 0.92, 0.92), Vector3(0, 1.25 + lift, 0))
 	_part(root, _sphere(0.2), SKIN, Vector3(0, 1.45 + lift, 0))
-	_part(root, _cylinder(0.42, 0.42, 0.03), robe_color, Vector3(0, 1.58 + lift, 0))
-	_part(root, _cylinder(0.0, 0.26, 0.6), robe_color, Vector3(0, 1.88 + lift, 0))
-	_part(root, _cylinder(0.015, 0.025, 0.45), WOOD, Vector3(0.38, 1.0 + lift, -0.28), Vector3(-60, 0, 0))
-	_part(root, _sphere(0.035), Color(0.9, 0.95, 1.0), Vector3(0.38, 1.2 + lift, -0.48), Vector3.ZERO, 3.0)
+	# Big round cartoon eyes (after Peccy's face): white, a black pupil, a glint.
+	for x in [-0.075, 0.075]:
+		var white := _part(root, _sphere(0.062), Color(0.97, 0.96, 0.93), Vector3(x, 1.49 + lift, -0.16))
+		white.scale = Vector3(1, 1.15, 0.6)
+		_part(root, _sphere(0.034), Color(0.04, 0.04, 0.05), Vector3(x, 1.49 + lift, -0.2))
+		_part(root, _sphere(0.011), Color(1, 1, 1), Vector3(x + 0.012, 1.505 + lift, -0.226), Vector3.ZERO, 2.0)
+	var nose := _part(root, _sphere(0.035), SKIN.darkened(0.08), Vector3(0, 1.43 + lift, -0.2))
+	nose.scale = Vector3(1, 0.9, 0.9)
+	# A belt, sleeves and hands; the right hand holds the wand.
+	var belt := TorusMesh.new()
+	belt.inner_radius = 0.29
+	belt.outer_radius = 0.35
+	_part(root, belt, Color(0.25, 0.2, 0.16), Vector3(0, 0.82 + lift, 0))
+	var sleeve := _cylinder(0.07, 0.12, 0.55)
+	_part(root, sleeve, robe_color.darkened(0.1), Vector3(-0.3, 1.02 + lift, -0.05), Vector3(10, 0, -25))
+	_part(root, sleeve, robe_color.darkened(0.1), Vector3(0.32, 1.0 + lift, -0.16), Vector3(-55, 0, 20))
+	_part(root, _sphere(0.06), SKIN, Vector3(-0.42, 0.77 + lift, -0.02))
+	_part(root, _sphere(0.06), SKIN, Vector3(0.38, 0.98 + lift, -0.36))
+	# The hat: brim, a pale band, a tall cone and a tip that flops to one side.
+	_part(root, _cylinder(0.42, 0.44, 0.035), robe_color, Vector3(0, 1.58 + lift, 0))
+	_part(root, _cylinder(0.25, 0.26, 0.07), Color(0.85, 0.84, 0.8), Vector3(0, 1.63 + lift, 0))
+	_part(root, _cylinder(0.11, 0.26, 0.42), robe_color, Vector3(0, 1.8 + lift, 0))
+	_part(root, _cylinder(0.0, 0.11, 0.3), robe_color, Vector3(0.05, 2.1 + lift, 0.03), Vector3(10, 0, -22))
+	_part(root, _cylinder(0.015, 0.025, 0.45), WOOD, Vector3(0.4, 1.12 + lift, -0.5), Vector3(-60, 0, 0))
+	_part(root, _sphere(0.035), Color(0.9, 0.95, 1.0), Vector3(0.4, 1.24 + lift, -0.7), Vector3.ZERO, 3.0)
 	return root
 
 
@@ -255,6 +276,8 @@ func _make_cat() -> Node3D:
 	_part(root, _cylinder(0.0, 0.055, 0.13), FUR, Vector3(0.08, 0.58, -0.38))
 	_part(root, _sphere(0.03), Color(1, 1, 1), Vector3(-0.06, 0.45, -0.52), Vector3.ZERO, 2.0)
 	_part(root, _sphere(0.03), Color(1, 1, 1), Vector3(0.06, 0.45, -0.52), Vector3.ZERO, 2.0)
+	_part(root, _sphere(0.016), Color(0.02, 0.02, 0.02), Vector3(-0.06, 0.45, -0.545))
+	_part(root, _sphere(0.016), Color(0.02, 0.02, 0.02), Vector3(0.06, 0.45, -0.545))
 	_part(root, _cylinder(0.02, 0.035, 0.5), FUR, Vector3(0, 0.5, 0.42), Vector3(-35, 0, 0))
 	for x in [-0.09, 0.09]:
 		for z in [-0.22, 0.22]:

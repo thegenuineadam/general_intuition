@@ -20,6 +20,9 @@ const DARK_STONE := Color(0.36, 0.34, 0.33)
 const GRASS := Color(0.24, 0.32, 0.22)
 const WOOD := Color(0.42, 0.28, 0.16)
 const IRON := Color(0.22, 0.22, 0.24)
+const HALL_STONE := Color(0.42, 0.4, 0.38)
+const HALL_WOOD := Color(0.36, 0.26, 0.18)
+const PLATFORM := Color(0.42, 0.2, 0.55)
 const YELLOW := Color(1.0, 0.82, 0.1)
 const GREEN := Color(0.2, 0.85, 0.25)
 const RED := Color(0.95, 0.15, 0.12)
@@ -76,6 +79,20 @@ func _mat(color: Color, glow := 0.0) -> StandardMaterial3D:
 		m.emission = color
 		m.emission_energy_multiplier = glow
 	return m
+
+
+## The look for a solid surface: shaded stone, grass or planks for the main
+## colours, plain paint for the rest.
+func _surface(color: Color) -> Material:
+	if color == GRASS:
+		return Look.grass(color)
+	if color == HALL_WOOD:
+		return Look.planks(color)
+	if color in [STONE, DARK_STONE, HALL_STONE]:
+		return Look.stone(color)
+	if color == PLATFORM:
+		return Look.stone(color, Vector2(1.2, 0.5), Vector2(2.0, 2.0))
+	return _mat(color)
 
 
 func _mesh(mesh: Mesh, material: Material, pos: Vector3, parent: Node3D = null) -> MeshInstance3D:
@@ -137,13 +154,13 @@ func _block(pos: Vector3, size: Vector3, color: Color, show := true) -> StaticBo
 	shape.shape = box
 	body.add_child(shape)
 	if show:
-		_mesh(_box_mesh(size), _mat(color), Vector3.ZERO, body)
+		_mesh(_box_mesh(size), _surface(color), Vector3.ZERO, body)
 	add_child(body)
 	return body
 
 
 func _tower(pos: Vector3, radius: float, tall: float) -> void:
-	_mesh(_cylinder(radius, tall), _mat(DARK_STONE), pos + Vector3(0, tall / 2.0, 0))
+	_mesh(_cylinder(radius, tall), _surface(DARK_STONE), pos + Vector3(0, tall / 2.0, 0))
 	_mesh(_cone(radius * 1.25, radius * 2.4), _mat(Color(0.26, 0.25, 0.3)), pos + Vector3(0, tall + radius * 1.2, 0))
 
 
@@ -189,7 +206,7 @@ func _build_courtyard() -> void:
 
 ## Troll hall: z -30 to -62. The green troll paces; the iron gate opens when it falls.
 func _build_troll_hall() -> void:
-	_block(Vector3(0, -0.5, -46), Vector3(16, 1, 32), Color(0.42, 0.4, 0.38))
+	_block(Vector3(0, -0.5, -46), Vector3(16, 1, 32), HALL_STONE)
 	_gate = _block(Vector3(0, 3, -62), Vector3(16, 6, 1), IRON)
 	for x in [-6.0, -3.0, 0.0, 3.0, 6.0]:
 		_mesh(_box_mesh(Vector3(0.25, 6, 1.2)), _mat(Color(0.3, 0.3, 0.32)), Vector3(x, 0, 0), _gate)
@@ -234,9 +251,9 @@ func _build_pitch() -> void:
 	_block(Vector3(-23.25, 15, -190.5), Vector3(33.5, 30, 1), DIM, false)
 	_block(Vector3(23.25, 15, -190.5), Vector3(33.5, 30, 1), DIM, false)
 	for x in [-40.0, 40.0]:
-		_mesh(_box_mesh(Vector3(1, 4, 128)), _mat(DARK_STONE), Vector3(x, 2, -126))
-	_mesh(_box_mesh(Vector3(31.5, 8, 1)), _mat(DARK_STONE), Vector3(-24.25, 4, -62.6))
-	_mesh(_box_mesh(Vector3(31.5, 8, 1)), _mat(DARK_STONE), Vector3(24.25, 4, -62.6))
+		_mesh(_box_mesh(Vector3(1, 4, 128)), _surface(DARK_STONE), Vector3(x, 2, -126))
+	_mesh(_box_mesh(Vector3(31.5, 8, 1)), _surface(DARK_STONE), Vector3(-24.25, 4, -62.6))
+	_mesh(_box_mesh(Vector3(31.5, 8, 1)), _surface(DARK_STONE), Vector3(24.25, 4, -62.6))
 	for spot in [Vector3(-34, 0, -90), Vector3(34, 0, -110), Vector3(-34, 0, -140), Vector3(34, 0, -165)]:
 		_tower(spot, 3.0, 9.0)
 	# Far hills, to give the sky a horizon.
@@ -275,7 +292,7 @@ func _build_pitch() -> void:
 	platform = Node3D.new()
 	platform.position = Vector3(0, 0, -179)
 	add_child(platform)
-	_block(Vector3(0, 0.15, -179), Vector3(14, 0.3, 12), Color(0.42, 0.2, 0.55))
+	_block(Vector3(0, 0.15, -179), Vector3(14, 0.3, 12), PLATFORM)
 	witch = Node3D.new()
 	witch.position = Vector3(4.5, 0.3, -183)
 	add_child(witch)
@@ -283,14 +300,16 @@ func _build_pitch() -> void:
 	robe.top_radius = 0.2
 	robe.bottom_radius = 0.5
 	robe.height = 1.5
-	_mesh(robe, _mat(PURPLE, 0.6), Vector3(0, 0.75, 0), witch)
-	_mesh(_sphere(0.22), _mat(Color(0.75, 0.85, 0.7)), Vector3(0, 1.7, 0), witch)
-	_mesh(_cone(0.32, 0.8), _mat(PURPLE, 0.6), Vector3(0, 2.2, 0), witch)
+	_mesh(robe, Look.vinyl(PURPLE, 0.3), Vector3(0, 0.75, 0), witch)
+	_mesh(_sphere(0.22), Look.vinyl(Color(0.72, 0.82, 0.66)), Vector3(0, 1.7, 0), witch)
+	_mesh(_cone(0.32, 0.8), Look.vinyl(PURPLE, 0.3), Vector3(0, 2.2, 0), witch)
+	for x in [-0.08, 0.08]:
+		_mesh(_sphere(0.05), Look.vinyl(Color(1, 1, 0.9), 1.5), Vector3(x, 1.74, 0.19), witch)   # glowing eyes, facing the hero
 
 
 ## Table hall: z -190 to -262. Long tables run under the walls; only a cat fits under.
 func _build_table_hall() -> void:
-	_block(Vector3(0, -0.5, -226), Vector3(13, 1, 72), Color(0.36, 0.26, 0.18))
+	_block(Vector3(0, -0.5, -226), Vector3(13, 1, 72), HALL_WOOD)
 	_block(Vector3(-6.5, 3, -226), Vector3(1, 6, 72), DARK_STONE)
 	_block(Vector3(6.5, 3, -226), Vector3(1, 6, 72), DARK_STONE)
 	_block(Vector3(0, 3, -262.5), Vector3(14, 6, 1), DARK_STONE)
@@ -348,6 +367,7 @@ func spawn_bolt(origin: Vector3, direction: Vector3, _caster: Node3D = null) -> 
 	bolt.set_meta("velocity", direction * 32.0)
 	bolt.set_meta("life", 1.4)
 	_light(Vector3.ZERO, Color(0.7, 0.9, 1.0), 2.0, 4.0, bolt)
+	bolt.add_child(Look.sparkles(Color(0.75, 0.95, 1.0)))
 	_bolts.append(bolt)
 
 
@@ -398,6 +418,7 @@ func puff(at: Vector3, color: Color) -> void:
 	var material := _mat(color, 3.0)
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var ball := _mesh(_sphere(0.5), material, at)
+	Look.burst(self, at, color)
 	var grow := create_tween()
 	grow.set_parallel(true)
 	grow.tween_property(ball, "scale", Vector3(5, 5, 5), 0.8)

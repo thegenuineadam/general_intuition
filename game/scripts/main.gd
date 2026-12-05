@@ -23,13 +23,13 @@ extends Control
 
 const World = preload("res://scripts/world.gd")
 const Player = preload("res://scripts/player.gd")
-const GILink = preload("res://scripts/gi_link.gd")
 const Director = preload("res://scripts/director.gd")
 
 const GAME_W := 1440
 const GAME_H := 810
 const PANEL_W := 480
 const SCREEN_H := 1080
+const REPLAY_SECONDS := 8
 
 const BG := Color(0.07, 0.07, 0.1)
 const CARD := Color(0.12, 0.12, 0.17)
@@ -78,7 +78,8 @@ var _options := {}
 func _ready() -> void:
 	_options = _read_options()
 	if _options.has("duel"):
-		# The duel is its own scene (several GI players at once).
+		# The duel is its own scene, with one link per wizard: the shared one steps aside.
+		GI.enabled = false
 		get_tree().change_scene_to_file.call_deferred("res://duel.tscn")
 		return
 	_build_layout()
@@ -91,12 +92,14 @@ func _ready() -> void:
 	world.add_child(player)
 	player.cast_spell.connect(world.spawn_bolt)
 
-	link = GILink.new()
+	# The shared link (an autoload) outlives this scene, so a restart keeps the GI session.
+	link = GI
 	link.enabled = not _options.has("no-gi")
-	add_child(link)
 	link.button.connect(_on_gi_button)
 	link.moved.connect(_on_gi_moved)
-	link.status_changed.connect(func(text: String) -> void: _status.text = text)
+	link.status_changed.connect(_on_status)
+	if link.live:
+		_status.text = "GI connected: model %s" % link.model_id
 
 	director = Director.new()
 	add_child(director)
@@ -156,7 +159,6 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.physical_keycode == KEY_F5:
-			link.quit()
 			get_tree().reload_current_scene()
 
 
@@ -195,6 +197,19 @@ func _process(delta: float) -> void:
 		mode, link.width, link.height, int(link.fps), link.frames_sent, link.actions_seen]
 
 
+func _on_status(text: String) -> void:
+	_status.text = text
+
+
+func _exit_tree() -> void:
+	# The link outlives this scene: let go of it before the next round connects again.
+	if link == null:
+		return
+	for connection in [[link.button, _on_gi_button], [link.moved, _on_gi_moved], [link.status_changed, _on_status]]:
+		if connection[0].is_connected(connection[1]):
+			connection[0].disconnect(connection[1])
+
+
 func _on_order(text: String, step: int, total: int) -> void:
 	_order.text = "\"%s\"" % text
 	_step.text = "STEP %d OF %d   -   ORDER TO GI" % [step, total]
@@ -205,9 +220,13 @@ func _on_form(form: int) -> void:
 
 
 func _on_finished(seconds: float) -> void:
-	_banner.text = "MISCHIEF MANAGED!\n%d:%02d" % [int(seconds) / 60, int(seconds) % 60]
 	_banner.visible = true
 	_order.text = "Level complete"
+	# Play again by itself, so GI keeps going while you record.
+	for left in range(REPLAY_SECONDS, 0, -1):
+		_banner.text = "MISCHIEF MANAGED!\n%d:%02d\nagain in %d" % [int(seconds) / 60, int(seconds) % 60, left]
+		await get_tree().create_timer(1.0).timeout
+	get_tree().reload_current_scene()
 
 
 func _take_test_shot(path: String, wait: float) -> void:

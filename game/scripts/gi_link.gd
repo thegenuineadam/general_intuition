@@ -38,6 +38,8 @@ var _connecting := false
 
 func _process(delta: float) -> void:
 	if not enabled:
+		if live or _tcp.get_status() != StreamPeerTCP.STATUS_NONE:
+			_lost("switched off")
 		return
 	_tcp.poll()
 	var status := _tcp.get_status()

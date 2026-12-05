@@ -41,6 +41,13 @@ const CARD := Color(0.12, 0.12, 0.17)
 const TEXT := Color(0.93, 0.93, 0.96)
 const MUTED := Color(0.6, 0.62, 0.7)
 const LIT := Color(0.3, 0.85, 1.0)
+const WITCH_PLUM := Color(0.075, 0.035, 0.12, 0.94)
+const WITCH_GOLD := Color(0.88, 0.66, 0.28)
+const WITCH_GREEN := Color(0.33, 1.0, 0.57)
+const SPLIT_NAMES := ["Yellow Door", "Green Troll", "Red Broom", "Blue Ring 1", "Blue Ring 2",
+	"Blue Ring 3", "Blue Ring 4", "Blue Ring 5", "Purple Platform", "Brown Door", "Wall Hole",
+	"Blue Lantern", "Green Potion", "Red Lantern", "Yellow Portal"]
+const PB_SPLITS := [4.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0, 27.0, 29.0, 31.0, 34.0, 36.0, 37.5, 39.0, 40.0]
 
 # GI key name -> the key on your keyboard, so you can play too.
 const KEY_CODES := {
@@ -76,6 +83,16 @@ var _form: Label
 var _order: Label
 var _step: Label
 var _banner: Label
+var _run_timer: Label
+var _run_progress: ProgressBar
+var _split_timer: Label
+var _split_rows: Array[Label] = []
+var _run_elapsed := 0.0
+var _segment_started := 0.0
+var _run_active := false
+var _run_step := 0
+var _run_total := 1
+var _has_started_split := false
 var _frame_clock := 0.0
 var _options := {}
 var _crosshair: Control
@@ -268,6 +285,11 @@ func _process(delta: float) -> void:
 		_crosshair.visible = can_cast
 		if can_cast:
 			_crosshair.position = player.camera.unproject_position(aim)
+	if _run_active:
+		_run_elapsed += delta
+		if _run_timer:
+			_run_timer.text = "✦  %02d:%02d.%d" % [int(_run_elapsed) / 60, int(_run_elapsed) % 60, int(fmod(_run_elapsed, 1.0) * 10.0)]
+		_update_split_display()
 	# Grab the game picture at GI's frame rate (20 a second), shrink it to
 	# GI's size, send it, and show that same picture in the panel.
 	_frame_clock += delta
@@ -318,6 +340,17 @@ func _exit_tree() -> void:
 func _on_order(text: String, step: int, total: int) -> void:
 	_order.text = "\"%s\"" % text
 	_step.text = "STEP %d OF %d   -   ORDER TO GI" % [step, total]
+	if not _has_started_split:
+		_run_active = true
+	if _has_started_split and step - 1 > _run_step:
+		_record_split(_run_step)
+		_segment_started = _run_elapsed
+	_has_started_split = true
+	_run_step = step - 1
+	_run_total = maxi(total, 1)
+	if _run_progress:
+		_run_progress.value = 100.0 * float(_run_step) / float(_run_total)
+	_update_split_display()
 
 
 func _on_form(form: int) -> void:
@@ -325,13 +358,45 @@ func _on_form(form: int) -> void:
 
 
 func _on_finished(seconds: float) -> void:
+	_run_active = false
+	_run_elapsed = seconds
+	_run_timer.text = "✦  %02d:%02d.%d" % [int(seconds) / 60, int(seconds) % 60, int(fmod(seconds, 1.0) * 10.0)]
+	if _has_started_split:
+		_record_split(_run_step)
+	_run_progress.value = 100.0
 	_banner.visible = true
 	_order.text = "Level complete"
+	_update_split_display()
 	# Play again by itself, so GI keeps going while you record.
 	for left in range(REPLAY_SECONDS, 0, -1):
 		_banner.text = "MISCHIEF MANAGED!\n%d:%02d\nagain in %d" % [int(seconds) / 60, int(seconds) % 60, left]
 		await get_tree().create_timer(1.0).timeout
 	get_tree().reload_current_scene()
+
+
+func _record_split(index: int) -> void:
+	if index < 0 or index >= _split_rows.size():
+		return
+	var delta: float = _run_elapsed - float(PB_SPLITS[index])
+	var sign_text := "+" if delta > 0.0 else "−"
+	var color := Color(1.0, 0.43, 0.38) if delta > 0.0 else WITCH_GREEN
+	_split_rows[index].text = "%s   %s%05.1f" % [SPLIT_NAMES[index], sign_text, absf(delta)]
+	_split_rows[index].add_theme_color_override("font_color", color)
+
+
+func _update_split_display() -> void:
+	if _split_timer == null or not _has_started_split or _run_step >= PB_SPLITS.size():
+		return
+	var segment_time := _run_elapsed - _segment_started
+	var prior_pb: float = 0.0 if _run_step == 0 else float(PB_SPLITS[_run_step - 1])
+	var target_segment: float = float(PB_SPLITS[_run_step]) - prior_pb
+	var ahead: bool = segment_time <= target_segment
+	_split_timer.text = "SEGMENT  %02d:%02d.%d" % [int(segment_time) / 60, int(segment_time) % 60, int(fmod(segment_time, 1.0) * 10.0)]
+	_split_timer.add_theme_color_override("font_color", WITCH_GREEN if ahead else Color(1.0, 0.43, 0.38))
+	for i in _split_rows.size():
+		if i == _run_step and _run_active:
+			_split_rows[i].text = "%s   ▶  %05.1f / %05.1f" % [SPLIT_NAMES[i], segment_time, target_segment]
+			_split_rows[i].add_theme_color_override("font_color", Color(0.88, 0.78, 1.0))
 
 
 func _take_test_shot(path: String, wait: float) -> void:
@@ -387,6 +452,65 @@ func _build_layout() -> void:
 	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner.add_theme_constant_override("outline_size", 14)
 	_banner.visible = false
+
+	# Run clock, visible to the human without entering the picture sent to GI.
+	var timer_card := Panel.new()
+	timer_card.position = Vector2(24, 20)
+	timer_card.size = Vector2(220, 62)
+	var timer_style := _style(WITCH_PLUM, 10)
+	timer_style.border_width_left = 1
+	timer_style.border_width_top = 1
+	timer_style.border_width_right = 1
+	timer_style.border_width_bottom = 1
+	timer_style.border_color = WITCH_GOLD
+	timer_card.add_theme_stylebox_override("panel", timer_style)
+	add_child(timer_card)
+	_run_timer = _label("✦  00:00.0", 30, WITCH_GOLD, timer_card, Vector2(16, 12), 200)
+	_run_timer.add_theme_font_size_override("font_size", 28)
+
+	# A compact speedrun split board. The 40-second reference is sample data.
+	var records := Panel.new()
+	records.position = Vector2(GAME_W - 310, 20)
+	records.size = Vector2(286, 370)
+	records.add_theme_stylebox_override("panel", _style(WITCH_PLUM, 12))
+	add_child(records)
+	_label("✧  WITCH'S SPLITS", 17, WITCH_GOLD, records, Vector2(14, 10), 258)
+	_label("SAMPLE PB  00:40.0", 14, MUTED, records, Vector2(14, 34), 258)
+	_split_timer = _label("SEGMENT  00:00.0", 20, WITCH_GREEN, records, Vector2(14, 56), 258)
+	_split_timer.add_theme_font_size_override("font_size", 18)
+	for i in SPLIT_NAMES.size():
+		var row := _label("%s   %05.1f" % [SPLIT_NAMES[i], PB_SPLITS[i]], 12, Color(0.72, 0.67, 0.78), records, Vector2(14, 84 + i * 18), 258)
+		row.add_theme_font_size_override("font_size", 12)
+		_split_rows.append(row)
+
+	# Witch-themed segmented quest bar spans the bottom edge of the window.
+	var progress_back := Panel.new()
+	progress_back.position = Vector2(24, SCREEN_H - 24)
+	progress_back.size = Vector2(GAME_W + PANEL_W - 48, 18)
+	var bar_frame := _style(Color(0.035, 0.025, 0.07, 0.98), 8)
+	bar_frame.border_width_left = 1
+	bar_frame.border_width_top = 1
+	bar_frame.border_width_right = 1
+	bar_frame.border_width_bottom = 1
+	bar_frame.border_color = WITCH_GOLD
+	progress_back.add_theme_stylebox_override("panel", bar_frame)
+	add_child(progress_back)
+	_run_progress = ProgressBar.new()
+	_run_progress.position = Vector2(4, 4)
+	_run_progress.size = progress_back.size - Vector2(8, 8)
+	_run_progress.min_value = 0
+	_run_progress.max_value = 100
+	_run_progress.value = 0
+	_run_progress.show_percentage = false
+	_run_progress.add_theme_stylebox_override("background", _style(Color(0.16, 0.09, 0.23), 5))
+	_run_progress.add_theme_stylebox_override("fill", _style(WITCH_GREEN, 5))
+	progress_back.add_child(_run_progress)
+	for i in range(1, SPLIT_NAMES.size()):
+		var tick := ColorRect.new()
+		tick.color = Color(0.9, 0.78, 0.52, 0.8)
+		tick.position = Vector2(4 + _run_progress.size.x * float(i) / float(SPLIT_NAMES.size()), 3)
+		tick.size = Vector2(2, 12)
+		progress_back.add_child(tick)
 
 	# Bottom bar: the order GI was given.
 	var bar := Panel.new()

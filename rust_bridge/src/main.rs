@@ -201,6 +201,8 @@ impl DeviceSink for Sink {
             self.button(*usage, true);
         }
         self.held = next;
+        let (mut dx, mut dy) = (0, 0);
+        let mut other_axes = Vec::new();
         for &(usage, value) in axes {
             let old = self
                 .axes
@@ -208,13 +210,19 @@ impl DeviceSink for Sink {
                 .find(|(u, _)| *u == usage)
                 .map_or(0, |(_, v)| *v);
             let delta = value.wrapping_sub(old);
-            if delta != 0 && matches!(usage, hid::MOUSE_X | hid::MOUSE_Y) {
-                let dx = if usage == hid::MOUSE_X { delta } else { 0 };
-                let dy = if usage == hid::MOUSE_Y { delta } else { 0 };
-                self.emit(json!({"type":"action","kind":"move","device":"mouse","dx":dx,"dy":dy}));
+            if usage == hid::MOUSE_X {
+                dx = delta;
+            } else if usage == hid::MOUSE_Y {
+                dy = delta;
             } else if delta != 0 {
-                self.emit(json!({"type":"action","kind":"axis","device":"mouse","name":hid::describe(usage),"usage":usage,"delta":delta}));
+                other_axes.push((usage, delta));
             }
+        }
+        if dx != 0 || dy != 0 {
+            self.emit(json!({"type":"action","kind":"move","device":"mouse","dx":dx,"dy":dy}));
+        }
+        for (usage, delta) in other_axes {
+            self.emit(json!({"type":"action","kind":"axis","device":"mouse","name":hid::describe(usage),"usage":usage,"delta":delta}));
         }
         self.axes = axes.to_vec();
         Ok(())

@@ -70,6 +70,9 @@ var world: Node3D
 var player: CharacterBody3D
 var link: Node
 var director: Node
+var _voice: Node
+var _mic_on := false
+var _mic_button: Button
 
 var _game_view: SubViewport
 var _eyes_texture: ImageTexture
@@ -144,6 +147,12 @@ func _ready() -> void:
 		_play_intro(stage)
 	else:
 		director.start(stage)
+
+	# Voice steering: game/voice_steer.py sends spoken orders over UDP.
+	_voice = preload("res://scripts/voice.gd").new()
+	add_child(_voice)
+	_voice.heard.connect(_on_voice)
+	_voice.muted = not _mic_on
 
 	if _options.has("shot"):
 		_take_test_shot(str(_options["shot"]), float(_options.get("wait", "3")))
@@ -338,6 +347,26 @@ func _exit_tree() -> void:
 			connection[0].disconnect(connection[1])
 
 
+func _on_voice(text: String) -> void:
+	if not _mic_on:
+		return
+	link.steer(text)
+	director.hold(5.0)   # the spoken order rules briefly; step changes still speak at once
+	_order.text = "VOICE: \"%s\"" % text
+
+
+func _toggle_mic() -> void:
+	_mic_on = not _mic_on
+	if _voice != null:
+		_voice.muted = not _mic_on
+	_update_mic_button()
+
+
+func _update_mic_button() -> void:
+	_mic_button.text = "MIC ON" if _mic_on else "MIC OFF"
+	_mic_button.modulate = Color(0.55, 1.0, 0.6) if _mic_on else Color(1.0, 0.55, 0.55)
+
+
 func _on_order(text: String, step: int, total: int) -> void:
 	_order.text = "\"%s\"" % text
 	_step.text = "STEP %d OF %d   -   ORDER TO GI" % [step, total]
@@ -522,6 +551,16 @@ func _build_layout() -> void:
 	_step = _label("", 22, MUTED, bar, Vector2(32, 26), GAME_W - 110)
 	_order = _label("", 44, TEXT, bar, Vector2(32, 62), GAME_W - 110)
 	_label("WITCH TRIALS  -  played live by General Intuition", 18, MUTED, bar, Vector2(32, 182), GAME_W - 110)
+
+	# Mic toggle: while on, spoken orders (game/voice_steer.py) steer GI.
+	_mic_button = Button.new()
+	_mic_button.position = Vector2(bar.size.x - 200, 24)
+	_mic_button.size = Vector2(168, 56)
+	_mic_button.focus_mode = Control.FOCUS_NONE
+	_mic_button.add_theme_font_size_override("font_size", 24)
+	_mic_button.pressed.connect(_toggle_mic)
+	bar.add_child(_mic_button)
+	_update_mic_button()
 
 	# Right panel: what GI sees and does.
 	var x := GAME_W + 20.0

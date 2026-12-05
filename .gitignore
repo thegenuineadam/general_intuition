@@ -9,3 +9,4 @@ logs/
 gi-sdk/
 rust_bridge/target/
 session.json
+runs/

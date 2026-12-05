@@ -74,6 +74,12 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 		"path": [Vector3(236, 8.5, 26.4), Vector3(237.3, 8.5, 25.4)]})
 
 
+## Hold the director's tongue: a spoken (voice) order stays in force until
+## the next repeat, so push the repeat back. A step change still speaks at once.
+func hold(seconds: float) -> void:
+	_say_timer = maxf(_say_timer, seconds)
+
+
 ## Start the game at a step. Earlier steps are finished at once (for testing).
 func start(at_step := 0) -> void:
 	_started_ms = Time.get_ticks_msec()

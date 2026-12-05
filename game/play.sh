@@ -75,6 +75,14 @@ for (( i = 0; i < PLAYERS; i++ )); do
   echo "GI player $((i + 1)) running. Log: $LOG"
 done
 
+# Voice steering in the background (VOICE=0 turns it off). The game's MIC
+# button decides whether the words reach GI.
+if (( ${VOICE:-1} )); then
+  .venv/bin/python game/voice_steer.py > "$LOGS/wizard-gi-voice.log" 2>&1 &
+  PIDS+=($!)
+  echo "Voice steering on. Log: $LOGS/wizard-gi-voice.log  (VOICE=0 ./game/play.sh turns it off)"
+fi
+
 if (( COOP )); then
   "$GODOT" --path game -- --coop --agents=$PLAYERS
 elif (( DUEL )); then

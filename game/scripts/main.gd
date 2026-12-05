@@ -121,7 +121,6 @@ func _ready() -> void:
 	_build_crosshair()
 	_on_form(player.form)
 	var stage := int(_options.get("stage", "0"))
-	director._go_home(director.steps[stage])   # start facing the way to go
 	var want_intro := _options.has("intro") or (not _intro_done and stage == 0 and not _options.has("shot"))
 	if want_intro:
 		_play_intro(stage)
@@ -299,8 +298,6 @@ func _process(delta: float) -> void:
 	_mouse_dot.position = Vector2(70, 50) + push - Vector2(9, 9)
 
 	var mode := "GI is playing" if link.live else "you are playing"
-	if director and director.assisting:
-		mode += "   (route help: turning)"
 	_stats.text = "%s\npicture %dx%d at %d fps\nframes sent %d   actions %d" % [
 		mode, link.width, link.height, int(link.fps), link.frames_sent, link.actions_seen]
 

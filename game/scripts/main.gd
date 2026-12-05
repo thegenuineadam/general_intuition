@@ -104,7 +104,7 @@ func _ready() -> void:
 	link.moved.connect(_on_gi_moved)
 	link.status_changed.connect(_on_status)
 	if link.live:
-		_status.text = "GI connected: model %s" % link.model_id
+		_status.text = "GI connected"
 
 	director = Director.new()
 	add_child(director)

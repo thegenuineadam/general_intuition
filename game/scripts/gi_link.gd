@@ -122,7 +122,7 @@ func _handle(message: Variant) -> void:
 			fps = float(video.get("fps", 20))
 			model_id = str(message.get("model_id", "?"))
 			live = true
-			status_changed.emit("GI connected: model %s" % model_id)
+			status_changed.emit("GI connected")
 			hello_received.emit(message)
 		"action":
 			actions_seen += 1

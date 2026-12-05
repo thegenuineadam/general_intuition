@@ -3,6 +3,7 @@
 #
 #   ./game/play.sh                  the story level, real GI (key, model and region from ../.env)
 #   ./game/play.sh --mock           the story level, offline pretend GI, no key needed
+#   STAGE=3 ./game/play.sh          the story level from step 3 (0 = start; 3 = first ring, 10 = cat)
 #   ./game/play.sh --me             the story level, you play it yourself
 #   ./game/play.sh --duel 2         a duel: 2 to 4 wizards, one GI session each
 #   ./game/play.sh --duel 2 --mock  a duel with pretend GIs
@@ -66,5 +67,5 @@ if (( COOP )); then
 elif (( DUEL )); then
   "$GODOT" --path game -- --duel --agents=$PLAYERS
 else
-  "$GODOT" --path game
+  "$GODOT" --path game -- --stage="${STAGE:-0}"
 fi

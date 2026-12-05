@@ -6,6 +6,7 @@ extends RefCounted
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const STONE_SHADER := preload("res://shaders/stone.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
+const GRASS_BLADES_SHADER := preload("res://shaders/grass_blades.gdshader")
 const VINYL_SHADER := preload("res://shaders/vinyl.gdshader")
 const FLAME_SHADER := preload("res://shaders/flame.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
@@ -130,6 +131,49 @@ static func grass(color: Color) -> ShaderMaterial:
 		m.set_shader_parameter("base_color", color)
 		_cache[key] = m
 	return _cache[key]
+
+
+## Real 3D grass blades scattered over a rectangle (x, z), swaying in the wind.
+## Muted colour, no collision. Blades shrink away beyond ~30 m, so only the
+## ground near the camera pays for them. Add the result as a child of the pitch.
+static func grass_field(area_min: Vector2, area_max: Vector2, y := 0.0, density := 0.6, color := Color(0.22, 0.3, 0.17)) -> Node3D:
+	# One clump = 3 crossed thin blades (each a tilted triangle strip).
+	var verts := PackedVector3Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for b in 5:
+		var ang := rng.randf() * TAU
+		var dir := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-dir.z, 0, dir.x)
+		var base := dir * rng.randf_range(0.0, 0.12)
+		var hgt := rng.randf_range(0.2, 0.35)
+		var lean := dir * rng.randf_range(0.03, 0.1)
+		verts.append_array([base - side * 0.012, base + side * 0.012, base + lean + Vector3(0, hgt, 0)])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := ShaderMaterial.new()
+	mat.shader = GRASS_BLADES_SHADER
+	mat.set_shader_parameter("base_color", color)
+	mesh.surface_set_material(0, mat)
+
+	var size := area_max - area_min
+	var count := int(size.x * size.y * density)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	for i in count:
+		var t := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.4)),
+			Vector3(rng.randf_range(area_min.x, area_max.x), y, rng.randf_range(area_min.y, area_max.y)))
+		mm.set_instance_transform(i, t)
+	var inst := MultiMeshInstance3D.new()
+	inst.name = "GrassField"
+	inst.multimesh = mm
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return inst
 
 
 ## Soft-touch vinyl, like a toy figure (see shaders/vinyl.gdshader).

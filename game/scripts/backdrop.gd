@@ -7,10 +7,10 @@ extends RefCounted
 const Look = preload("res://scripts/look.gd")
 
 const MARGIN := 900.0       # how far the scenery reaches past the play area
-const GRID := 150           # terrain grid cells per side
+const GRID := 84            # keep startup mesh generation light on the main thread
 const CLEAR := 60.0         # flat ground right around the play area
 const LAKE_RADIUS := 130.0
-const FOREST_COUNT := 4500
+const FOREST_COUNT := 2200
 
 
 ## Everything as one Node3D. area_min / area_max are the play area's x and z

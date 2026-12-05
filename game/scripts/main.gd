@@ -82,6 +82,11 @@ func _ready() -> void:
 		GI.enabled = false
 		get_tree().change_scene_to_file.call_deferred("res://duel.tscn")
 		return
+	if _options.has("coop"):
+		# The co-op castle is its own scene too, with one GI link per witch.
+		GI.enabled = false
+		get_tree().change_scene_to_file.call_deferred("res://coop.tscn")
+		return
 	_build_layout()
 
 	world = World.new()

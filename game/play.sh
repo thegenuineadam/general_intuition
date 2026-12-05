@@ -6,6 +6,8 @@
 #   ./game/play.sh --me             the story level, you play it yourself
 #   ./game/play.sh --duel 2         a duel: 2 to 4 wizards, one GI session each
 #   ./game/play.sh --duel 2 --mock  a duel with pretend GIs
+#   ./game/play.sh --coop 2         castle co-op: 2 to 4 witches, one GI session each
+#   ./game/play.sh --coop 3 --mock  co-op with pretend GIs
 #
 # It starts one bridge per GI player (ports 7777, 7778, ...), waits until every
 # session runs, then opens the game. Closing the game ends the GI sessions.
@@ -18,17 +20,19 @@ LOGS="${TMPDIR:-/tmp}"
 
 MOCK=0
 DUEL=0
+COOP=0
 PLAYERS=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --me) exec "$GODOT" --path game -- --no-gi ;;
     --mock) MOCK=1 ;;
     --duel) DUEL=1; PLAYERS="${2:-2}"; shift ;;
+    --coop) COOP=1; PLAYERS="${2:-2}"; shift ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
 done
-if (( PLAYERS < 1 || PLAYERS > 4 )); then echo "A duel has 2 to 4 wizards."; exit 2; fi
+if (( PLAYERS < 1 || PLAYERS > 4 )); then echo "A duel or co-op game has 2 to 4 wizards."; exit 2; fi
 
 PIDS=()
 trap 'kill ${PIDS[@]} 2>/dev/null' EXIT
@@ -57,7 +61,9 @@ for (( i = 0; i < PLAYERS; i++ )); do
   echo "GI player $((i + 1)) running. Log: $LOG"
 done
 
-if (( DUEL )); then
+if (( COOP )); then
+  "$GODOT" --path game -- --coop --agents=$PLAYERS
+elif (( DUEL )); then
   "$GODOT" --path game -- --duel --agents=$PLAYERS
 else
   "$GODOT" --path game

@@ -87,3 +87,28 @@ Godot --path game -- --stage=9 --shot=out.png --wait=3 --no-gi
 ```
 
 `--stage=N` starts at step N (0 is the first), `--shot` saves a picture of the window and quits.
+
+## Castle Co-op: GI players that must work together
+
+```
+./game/play.sh --coop 2          # 2 to 4 witches, one GI session each (ports 7777, 7778, ...)
+./game/play.sh --coop 3 --mock   # pretend GIs, offline
+Godot --path game -- --coop --agents=2 --no-gi --me   # no GI; you steer the red witch
+```
+
+A castle with two halls and a wall between them. The wall has one coloured gate per witch. A gate
+is open only while a witch stands on the plate that holds it, so the witches take turns:
+
+1. Red stands on the red plate (front hall). That holds the blue gate open.
+2. Blue walks through the blue gate and stands on the blue plate (back hall). That holds the next
+   gate open (the red gate, with two witches; yellow, then purple, then red with more).
+3. Red walks through the red gate and stands on a second red plate in the back hall.
+4. When every witch stands on her plate for 3 seconds, the exit blazes up and "Teamwork!" shows.
+
+Gates are walls, never penalties, and never close on someone standing in the doorway. Each witch's
+order comes from the shared puzzle state ("Stand on the red plate", "Walk to the blue gate", "Walk
+through the blue gate", "Stand on the blue plate"), is sent the moment it changes and said again
+every 4 seconds in a second wording. The TEAM panel shows each gate and who holds it, the exit
+progress, a timer and a feed ("RED is holding the gate for BLUE"). Files: `scripts/coop.gd`
+(screen, orders), `scripts/coop_room.gd` (castle and puzzle), `coop.tscn`.
+

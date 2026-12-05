@@ -23,6 +23,7 @@ MOCK=0
 DUEL=0
 COOP=0
 PLAYERS=1
+BACKEND="${GI_BACKEND:-python}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --me) exec "$GODOT" --path game -- --no-gi ;;
@@ -34,6 +35,12 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 if (( PLAYERS < 1 || PLAYERS > 4 )); then echo "A duel or co-op game has 2 to 4 wizards."; exit 2; fi
+if [[ "$BACKEND" != "python" && "$BACKEND" != "rust" ]]; then
+  echo "GI_BACKEND must be 'python' or 'rust' (got '$BACKEND')."; exit 2
+fi
+if (( MOCK )) && [[ "$BACKEND" == "rust" ]]; then
+  echo "The offline mock is currently available with GI_BACKEND=python."; exit 2
+fi
 
 PIDS=()
 trap 'kill ${PIDS[@]} 2>/dev/null' EXIT
@@ -42,6 +49,12 @@ for (( i = 0; i < PLAYERS; i++ )); do
   if (( MOCK )); then
     .venv/bin/python -m gi_harness.bridge --mock --mock-port $((4433 + i)) --port $((7777 + i)) \
       --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
+  elif [[ "$BACKEND" == "rust" ]]; then
+    BIN="rust_bridge/target/release/gi-rust-bridge"
+    if [[ ! -x "$BIN" ]]; then
+      echo "Rust bridge not built. Run ./scripts/setup_rust_sdk.sh first."; exit 1
+    fi
+    "$BIN" --actions game/actions.json --port $((7777 + i)) --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
   else
     .venv/bin/python -m gi_harness.bridge --actions game/actions.json --port $((7777 + i)) \
       --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &

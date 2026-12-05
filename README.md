@@ -1,6 +1,6 @@
-# General Intuition harness (pure Python)
+# General Intuition harness (Python and Rust)
 
-Send frames to a GI policy and get its keyboard and mouse input back. No Rust, no compiled SDK: this is a Python rewrite of GI's `policy_sdk`, ported from its source (gi-policy-server `9ea5f33`, 4 Dec 2026).
+Send frames to a GI policy and get its keyboard and mouse input back. The Python bridge is the default; an optional Rust bridge uses GI's official `policy_sdk`. Both speak the same localhost protocol to the Godot game, so you can choose either runtime to play the same game.
 
 ```
 your program  --frames (RGB8)-->  bridge  --QUIC: H.264 frames-->  GI policy server
@@ -18,29 +18,47 @@ your program  --frames (RGB8)-->  bridge  --QUIC: H.264 frames-->  GI policy ser
 | `examples/example_client.py` | Sends a synthetic square, or your screen, and prints GI's input |
 | `tests/` | Wire-format vectors, end-to-end session against the mock, scheduler |
 | `PROMPTS.md` | GI's guide to wording and timing instructions |
+| `rust_bridge/` | Rust bridge using the official QUIC SDK; it drives the same Godot game |
 
 ## Setup
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\pip install -r requirements.txt
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
-Put your key in `.env` in this folder (copy `.env.example`): `GI_API_KEY=...`, `GI_MODEL_ID=london`, `GI_REGION=europe-west2`. `.env` is git-ignored. Never commit it.
+Put your key in `.env` in this folder: `GI_API_KEY=...`, `GI_MODEL_ID=london`. Leave `GI_REGION` blank to use the API default, or set a region accepted by your account. `.env` is git-ignored. Never commit it.
+
+## Choose the game runtime
+
+`game/play.sh` starts the same Godot game with either bridge. Python remains the default. The Rust setup downloads the SDK source into ignored `gi-sdk/` and builds the Rust bridge:
+
+```sh
+./game/play.sh                         # Python bridge
+./game/play.sh --mock                  # offline Python mock
+./scripts/setup_rust_sdk.sh            # one-time Rust SDK setup/build
+GI_BACKEND=rust ./game/play.sh         # Rust bridge
+GI_BACKEND=rust ./game/play.sh --duel 2
+```
+
+The Rust bridge connects through the official QUIC SDK and forwards the same Godot frames and actions as the Python bridge. The offline mock is currently supported by Python only.
+
+Rust action events go to the game without being logged by default, which avoids synchronous console I/O on every mouse sub-move. Set `GI_LOG_ACTIONS=1` when you need verbose action logs.
 
 ## Run
 
 You need two terminals.
 
-```powershell
+```sh
 # terminal 1: the bridge
-.\.venv\Scripts\python -m gi_harness.bridge --mock --seconds 60    # offline, no key
-.\.venv\Scripts\python -m gi_harness.bridge --seconds 120          # real GI
-.\.venv\Scripts\python -m gi_harness.bridge --instruction "Move right" --actions my_keys.json
+.venv/bin/python -m gi_harness.bridge --mock --seconds 60    # offline, no key
+.venv/bin/python -m gi_harness.bridge --seconds 120          # real GI
+.venv/bin/python -m gi_harness.bridge --instruction "Move right" --actions my_keys.json
 
 # terminal 2: your program
-.\.venv\Scripts\python examples\example_client.py
-.\.venv\Scripts\python examples\example_client.py --screen         # pip install pillow
+.venv/bin/python examples/example_client.py
+.venv/bin/python examples/example_client.py --screen         # pip install pillow
 ```
 
 The bridge creates the session through the API, connects, ends the session when your client disconnects or `--seconds` is up, and calls `DELETE /v1/sessions/{id}` on the way out.
@@ -52,7 +70,7 @@ from gi_harness.api import GIApi
 from gi_harness.session import Session
 
 api = GIApi()
-created = api.create_session("london", "europe-west2")
+created = api.create_session("london")  # omit region to use the API default
 grant = created["policy_connection"]
 with Session.connect(grant["addr"], grant["token"], grant["cert_pem"]) as s:
     s.on_action = print                    # Action(kind, device, usage, name, pressed, dx, dy, delta)

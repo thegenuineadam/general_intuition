@@ -1,6 +1,11 @@
-﻿# Your GI API key. Never commit it.
+﻿# Local credentials and runtime files. Never commit them.
 .env
 .venv/
 __pycache__/
+*.py[cod]
+.DS_Store
 mock_cert.pem
 logs/
+gi-sdk/
+rust_bridge/target/
+session.json

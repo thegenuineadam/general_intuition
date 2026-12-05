@@ -29,6 +29,7 @@ How it works (see policy_proto / policy_sdk for the original):
 
 import asyncio
 import collections
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -97,12 +98,74 @@ def _name(usage: int) -> str:
     return USAGE_NAMES.get(usage, f"{usage:#010x}")
 
 
+def _fine_timers(on: bool):
+    """Windows wakes timed waits on a ~15.6 ms tick by default, so a key due now
+    could go out 15 ms late, and the frame grid jitters as much. Ask winmm for a
+    1 ms tick while a session plays. Elsewhere, nothing to do."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
+    except OSError:
+        pass
+
+
+class VerboseLog:
+    """One JSON object per line, from any thread: every step GI sends, what the
+    scheduler does with each state, every edge, every frame. `t` is ms since
+    the log opened, on the session clock."""
+
+    def __init__(self, path: str, clock: Clock):
+        import json
+        self._json = json
+        self._f = open(path, "w", encoding="utf-8", buffering=1)
+        self._lock = threading.Lock()
+        self._clock = clock
+        self._t0 = clock.now()
+
+    def __call__(self, event: str, **fields):
+        fields = {"t": round((self._clock.now() - self._t0) / MS, 1), "ev": event, **fields}
+        line = self._json.dumps(fields, default=str)
+        with self._lock:
+            if not self._f.closed:
+                self._f.write(line + "\n")
+
+    def rel(self, t_ns: int) -> float:
+        """A session-clock instant on this log's `t` scale, in ms."""
+        return round((t_ns - self._t0) / MS, 1)
+
+    def ms_from_now(self, t_ns: int) -> float:
+        """How far `t_ns` (session clock) is from now, in ms: + future, - past."""
+        return round((t_ns - self._clock.now()) / MS, 1)
+
+    def close(self):
+        with self._lock:
+            self._f.close()
+
+
+def _describe_state(state: proto.ControlState, devices) -> dict:
+    out = {"offset_ms": state.offset_ms}
+    for i, d in enumerate(state.devices):
+        name = devices[i].name if i < len(devices) else f"dev{i}"
+        entry = {}
+        if d.buttons:
+            entry["held"] = [_name(b) for b in d.buttons]
+        if any(d.axes):
+            entry["axes"] = [round(a, 2) for a in d.axes]
+        if entry:
+            out[name] = entry
+    return out
+
+
 class Scheduler:
     """Realizes steps: each state at its due time, buttons as edges, mouse
     deltas spread in sub-moves. Runs its own thread."""
 
-    def __init__(self, ready: proto.Ready, clock: Clock, emit: Callable[[Action], Optional[bool]]):
-        self.ready, self.clock, self.emit = ready, clock, emit
+    def __init__(self, ready: proto.Ready, clock: Clock, emit: Callable[[Action], Optional[bool]],
+                 log: Optional[VerboseLog] = None):
+        self.ready, self.clock, self.emit, self.log = ready, clock, emit, log
         self.delay_ns = ready.delay_ms * MS
         self.action_ns = ready.action_every_ms * MS
         self.lock = threading.Condition()
@@ -121,17 +184,32 @@ class Scheduler:
     def add_step(self, msg: proto.ActionsMsg) -> bool:
         """Schedule a step; False when it is older than the newest seen."""
         with self.lock:
+            start = msg.anchor_at + self.delay_ns
+            if self.log:
+                self.log("step", anchor=msg.anchor, anchor_at_ms=self.log.rel(msg.anchor_at),
+                         start_in_ms=self.log.ms_from_now(start),
+                         slack_ms=[None if s is None else round(s / MS, 1) for s in msg.slack],
+                         superseded=self.newest_anchor is not None and msg.anchor <= self.newest_anchor,
+                         states=[_describe_state(s, self.ready.devices) for s in msg.states])
             if self.newest_anchor is not None and msg.anchor <= self.newest_anchor:
                 self.stats["steps_superseded"] += 1
                 return False
             self.newest_anchor = msg.anchor
-            start = msg.anchor_at + self.delay_ns
+            for s in msg.states:
+                s.anchor_at = msg.anchor_at       # which frame it answers, for the log
             states = [(start + s.offset_ms * MS, s) for s in msg.states]
             if states:
                 first_due = states[0][0]
                 # A newer decision replaces what an older one still had queued from its start on.
+                dropped = [p for p in self.pending if p[0] >= first_due]
                 self.pending = collections.deque(p for p in self.pending if p[0] < first_due)
                 self.pending.extend(states)
+                if dropped:
+                    self.stats["states_replaced"] += len(dropped)
+                    if self.log:
+                        self.log("replaced", by_anchor=msg.anchor, count=len(dropped),
+                                 states=[dict(_describe_state(s, self.ready.devices),
+                                              due_in_ms=self.log.ms_from_now(due)) for due, s in dropped])
             self.stats["steps"] += 1
             self.lock.notify()
             return True
@@ -148,6 +226,9 @@ class Scheduler:
             self.held[i].clear()
 
     def _emit(self, action: Action) -> Optional[bool]:
+        if self.log and action.kind != "move":
+            self.log("edge", kind=action.kind, device=action.device, name=action.name,
+                     pressed=action.pressed, delta=action.delta)
         try:
             return self.emit(action)
         except Exception as error:  # a host's callback must not kill the scheduler
@@ -169,6 +250,10 @@ class Scheduler:
                 stale = late > self.action_ns
                 if stale:
                     self.stats["states_stale"] += 1
+                if self.log:
+                    self.log("apply", late_ms=round(late / MS, 1), stale=stale,
+                             anchor_at_ms=self.log.rel(getattr(state, "anchor_at", 0)),
+                             **_describe_state(state, self.ready.devices))
                 self._apply_state(due, state, move=not stale)
             self._apply_moves(now)
             with self.lock:
@@ -301,7 +386,11 @@ class _Encoder:
         ctx.time_base = __import__("fractions").Fraction(1, self.spec.sample_rate)
         # Every frame an IDR with its parameter sets, decodable on its own (the
         # protocol's H264 codec); tuned for latency.
-        ctx.options = {"preset": "ultrafast", "tune": "zerolatency", "crf": "18",
+        # A fixed quantiser of 26, as the SDK's openh264 encoder uses (H264_QP): a
+        # lower one makes frames a busy game scene cannot upload in time.
+        # GI_H264_QP raises it for an upload too slow for 26 (smaller frames, softer picture).
+        qp = str(int(__import__("os").environ.get("GI_H264_QP", "26")))
+        ctx.options = {"preset": "ultrafast", "tune": "zerolatency", "qp": qp,
                        "x264-params": "keyint=1:min-keyint=1:scenecut=0:repeat-headers=1:annexb=1"}
         ctx.gop_size = 1
         ctx.max_b_frames = 0
@@ -366,6 +455,8 @@ class Stats:
     frames_sent: int = 0
     frames_skipped_no_picture: int = 0
     frames_dropped_late: int = 0
+    frames_abandoned: int = 0     # reset on the wire: not sent within 50 ms
+    frame_bytes_total: int = 0
     steps: int = 0
     last_video_slack_ms: Optional[float] = None
     lead_ms: float = 0.0
@@ -386,6 +477,7 @@ class Session:
         self._done = threading.Event()
         self._started = False
         self._closing_reason: Optional[str] = None
+        self.verbose_log: Optional[str] = None   # a path: set before start() for a JSON-lines log
 
     # -------------------------------------------------------------- connect
 
@@ -436,6 +528,9 @@ class Session:
             verify_mode=0,                 # ssl.CERT_NONE: pinned by hand below, exactly
             max_data=64 * 1024 * 1024,
             max_stream_data=16 * 1024 * 1024,
+            # quinn's (the SDK's) default: recovers from a loss much faster than
+            # aioquic's default, Reno, which kept the window at 10-30 KB on Wi-Fi.
+            congestion_control_algorithm="cubic",
         )
         self._ctx = quic_connect(host, int(port), configuration=config, create_protocol=_Protocol,
                                  wait_connected=True)
@@ -444,6 +539,13 @@ class Session:
         except Exception as error:
             raise ConnectionError(f"could not reach the policy server at {addr}: {error!r}") from error
         p = self._protocol
+        # aioquic paces packets out on asyncio timers, which on Windows fire only
+        # every ~15 ms: a 25 KB frame then takes longer than its 50 ms deadline.
+        # Send as the congestion window allows instead (it still bounds bursts).
+        try:
+            p._quic._loss._pacer.next_send_time = lambda now: None
+        except AttributeError:
+            pass
         if p.peer_cert_der != pinned:
             p._quic.close(error_code=0, reason_phrase="")
             p.transmit()
@@ -476,22 +578,35 @@ class Session:
     def devices(self) -> List[proto.DeviceSpec]:
         return self.ready.devices
 
+    def net_stats(self) -> dict:
+        """The QUIC connection's state, for diagnosing late frames."""
+        try:
+            loss = self._protocol._quic._loss
+            return {"rtt_ms": round(loss._rtt_smoothed * 1000, 1), "cwnd_kb": round(loss.congestion_window / 1024, 1),
+                    "in_flight_kb": round(loss.bytes_in_flight / 1024, 1),
+                    "avg_frame_kb": round(self.stats.frame_bytes_total / max(1, self.stats.frames_sent) / 1024, 1)}
+        except Exception as error:
+            return {"error": repr(error)}
+
     @property
     def alive(self) -> bool:
         return not self._done.is_set()
 
     # -------------------------------------------------------------- run
 
-    def push_frame(self, rgb: bytes) -> bool:
+    def push_frame(self, rgb: bytes, captured_at: Optional[int] = None) -> bool:
         """Hand over the newest picture: tightly packed RGB8 at the video
         stream's size. The session sends the newest at each tick. Returns
-        False once the session is over."""
+        False once the session is over. `captured_at`, in ns since the epoch,
+        is when the picture was taken, if known: the verbose log uses it to
+        time GI's reactions."""
         size = self.video.width * self.video.height * 3
         if len(rgb) != size:
             raise ValueError(f"frame is {len(rgb)} bytes, expected {size} "
                              f"({self.video.width}x{self.video.height} RGB8)")
         with self._frame_lock:
             self._frame = bytes(rgb)
+            self._frame_captured = captured_at if captured_at is not None else self.clock.now()
         return self.alive
 
     def start(self):
@@ -499,12 +614,23 @@ class Session:
         if self._started:
             raise RuntimeError("already started")
         self._started = True
+        _fine_timers(True)
         self._encoder = _Encoder(self.video)
         self.stats.codec = proto.CODEC_NAMES[self._encoder.codec]
-        self._scheduler = Scheduler(self.ready, self.clock, self._emit)
+        self._log = VerboseLog(self.verbose_log, self.clock) if self.verbose_log else None
+        if self._log:
+            r = self.ready
+            self._log("ready", model=r.model_id, action_every_ms=r.action_every_ms,
+                      decision_every_ms=r.decision_every_ms, delay_ms=r.delay_ms,
+                      streams=[(s.name, s.modality, s.width, s.height, s.sample_rate,
+                                [proto.CODEC_NAMES[c] for c in s.codecs]) for s in r.streams],
+                      devices=[(d.name, [_name(a) for a in d.axes]) for d in r.devices],
+                      codec=self.stats.codec)
+        self._scheduler = Scheduler(self.ready, self.clock, self._emit, self._log)
         self._lead = QuantileLead(self.ready.decision_every_ms * MS, self.video.period_ns)
         self._tick_leads: collections.OrderedDict = collections.OrderedDict()  # tick at -> lead
         self._last_step_at = time.monotonic()
+        self._in_flight: collections.deque = collections.deque()   # (stream id, queued at)
         self._protocol.on_datagram = self._on_datagram
         self._scheduler.start()
         asyncio.run_coroutine_threadsafe(self._watch(), self._loop)
@@ -550,7 +676,7 @@ class Session:
                 self._tick_leads.popitem(last=False)
             k += 1
             with self._frame_lock:
-                frame = self._frame
+                frame, captured = self._frame, getattr(self, "_frame_captured", None)
             if frame is None:
                 self.stats.frames_skipped_no_picture += 1
                 continue
@@ -562,16 +688,46 @@ class Session:
             if self.clock.now() - at > SEND_FRAME_TIMEOUT_NS:
                 self.stats.frames_dropped_late += 1
                 continue
+            self.stats.frame_bytes_total += len(payload)
+            if self._log:
+                self._log("frame", seq=seq, bytes=len(payload), lead_ms=round(lead / MS, 1),
+                          at_ms=self._log.rel(at),
+                          captured_ms=None if captured is None else self._log.rel(captured))
             data = proto.packet_header(self.video_id, self._encoder.codec, seq, at) + payload
             self._loop.call_soon_threadsafe(self._send_sample, data)
             self.stats.frames_sent += 1
+
+    def _abandon_stale(self, q):
+        """Reset the streams of frames still not on the wire SEND_FRAME_TIMEOUT
+        after they were queued, as the SDK does: a stale frame only delays the
+        fresh ones behind it."""
+        now = time.monotonic()
+        keep = collections.deque()
+        for sid, queued in self._in_flight:
+            stream = q._streams.get(sid)
+            unsent = stream is not None and len(stream.sender._pending) > 0
+            if not unsent:
+                continue                    # all on the wire (or gone): stop tracking
+            if now - queued > SEND_FRAME_TIMEOUT_NS / 1e9:
+                try:
+                    q.reset_stream(sid, 0)
+                    self.stats.frames_abandoned += 1
+                    if self._log:
+                        self._log("abandon", stream=sid, unsent_bytes=sum(len(r) for r in stream.sender._pending))
+                except Exception:
+                    pass
+                continue
+            keep.append((sid, queued))
+        self._in_flight = keep
 
     def _send_sample(self, data: bytes):
         """On the QUIC thread: one sample, one uni stream, then FIN."""
         q = self._protocol._quic
         try:
+            self._abandon_stale(q)
             sid = q.get_next_available_stream_id(is_unidirectional=True)
             q.send_stream_data(sid, data, end_stream=True)
+            self._in_flight.append((sid, time.monotonic()))
             self._protocol.transmit()
         except Exception as error:
             self.stats.frames_dropped_late += 1
@@ -606,6 +762,12 @@ class Session:
 
     def _release(self):
         self._scheduler.stop()
+        _fine_timers(False)
+        if getattr(self, "_log", None):
+            self._log("end", reason=self._end_reason, stats=self.stats.__dict__,
+                      scheduler=dict(self._scheduler.stats), net=self.net_stats())
+            self._log.close()
+            self._log = None
         if self.on_release:
             try:
                 self.on_release()

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Road Test 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; display: grid; place-items: center; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+// A bare-bones behind-the-car driving game for testing GI: a pseudo-3D road
+// that winds into the distance. Same controls and the same window.gameState
+// as the top-down version (index.html), so the two score alike.
+// W / ArrowUp: accelerate. S / ArrowDown: brake. A / D or ArrowLeft / ArrowRight: steer.
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.code); e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+
+// --- Track: segments with a curve each, built from sections that ease in and out.
+const SEG = 200, RUMBLE = 3, ROAD = 2000, CAM_H = 1000, DRAW = 180;
+const CAM_DEPTH = 1 / Math.tan((100 / 2) * Math.PI / 180);
+const PLAYER_Z = CAM_H * CAM_DEPTH;
+const segments = [];
+const easeIn = (a, b, p) => a + (b - a) * p * p;
+const easeInOut = (a, b, p) => a + (b - a) * (-Math.cos(p * Math.PI) / 2 + 0.5);
+function addSection(enter, hold, leave, curve) {
+  for (let i = 0; i < enter; i++) segments.push({ curve: easeIn(0, curve, i / enter) });
+  for (let i = 0; i < hold; i++) segments.push({ curve });
+  for (let i = 0; i < leave; i++) segments.push({ curve: easeInOut(curve, 0, i / leave) });
+}
+addSection(0, 60, 0, 0);
+const plan = [[3, 80], [0, 40], [-3, 70], [0, 30], [4, 60], [-4, 60], [0, 50], [-2, 100],
+              [0, 30], [5, 50], [0, 20], [-5, 50], [2, 80], [0, 60], [-3, 60], [3, 60]];
+for (const [curve, hold] of plan) addSection(30, hold, 30, curve);
+segments.forEach((s, i) => s.index = i);
+const TRACK = segments.length * SEG;
+
+// --- Car state.
+window.gameState = { distance: 0, speed: 0, onRoad: true, offRoadTime: 0, keys: [] };
+const s = window.gameState;
+const MAX = SEG * 60;                 // world units per second
+let position = 0, playerX = 0, speed = 0, skyOffset = 0, last = performance.now();
+const segAt = z => segments[Math.floor(z / SEG) % segments.length];
+
+function step(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const held = c => keys.has(c);
+  const up = held("KeyW") || held("ArrowUp"), down = held("KeyS") || held("ArrowDown");
+  const left = held("KeyA") || held("ArrowLeft"), right = held("KeyD") || held("ArrowRight");
+  s.keys = [...keys];
+
+  const pct = speed / MAX;
+  const seg = segAt(position + PLAYER_Z);
+  const dx = dt * 2 * pct;
+  if (left) playerX -= dx;
+  if (right) playerX += dx;
+  playerX -= dx * pct * seg.curve * 0.3;          // the bend pushes the car outward
+  playerX = Math.max(-2.5, Math.min(2.5, playerX));
+  skyOffset += seg.curve * pct * dt * 0.05;
+
+  if (up) speed += MAX / 4 * dt;
+  else if (down) speed -= MAX * dt;
+  else speed -= MAX / 5 * dt;
+  s.onRoad = Math.abs(playerX) < 1;
+  if (!s.onRoad && speed > MAX / 3.25) speed -= MAX / 1.5 * dt;
+  speed = Math.max(0, Math.min(MAX, speed));
+  position = (position + speed * dt) % TRACK;
+
+  // Report in the top-down game's units: 520 = top speed.
+  s.speed = speed / MAX * 520;
+  s.distance += s.speed * dt;
+  if (!s.onRoad) s.offRoadTime += dt;
+  draw();
+  requestAnimationFrame(step);
+}
+
+// --- Drawing.
+function project(z, x, camX, camZ) {
+  const cz = z - camZ, scale = CAM_DEPTH / cz;
+  return { x: Math.round(W / 2 + scale * (x - camX) * W / 2),
+           y: Math.round(H / 2 + scale * CAM_H * H / 2),
+           w: Math.round(scale * ROAD * W / 2), z: cz };
+}
+function quad(color, x1, y1, w1, x2, y2, w2) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1 - w1, y1); ctx.lineTo(x2 - w2, y2); ctx.lineTo(x2 + w2, y2); ctx.lineTo(x1 + w1, y1);
+  ctx.fill();
+}
+
+function draw() {
+  // Sky and distant hills that slide with the bends.
+  const sky = ctx.createLinearGradient(0, 0, 0, H / 2);
+  sky.addColorStop(0, "#4a90d9"); sky.addColorStop(1, "#bfe0f7");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H / 2);
+  ctx.fillStyle = "#5c7f4a";
+  ctx.beginPath(); ctx.moveTo(0, H / 2);
+  for (let x = 0; x <= W; x += 8)
+    ctx.lineTo(x, H / 2 - 30 - 22 * Math.sin((x / W + skyOffset) * 9) - 12 * Math.sin((x / W + skyOffset) * 23));
+  ctx.lineTo(W, H / 2); ctx.fill();
+  ctx.fillStyle = s.onRoad ? "#2e8b3a" : "#6b8b2e";
+  ctx.fillRect(0, H / 2, W, H / 2);
+
+  // Road, near to far.
+  const base = segAt(position), basePct = (position % SEG) / SEG;
+  let x = 0, dx = -base.curve * basePct;
+  const camX = playerX * ROAD;
+  const rows = [];
+  for (let n = 0; n < DRAW; n++) {
+    const seg = segments[(base.index + n) % segments.length];
+    const looped = seg.index < base.index ? TRACK : 0;
+    const z1 = seg.index * SEG + looped, z2 = z1 + SEG;
+    const p1 = project(z1, 0, camX - x, position);
+    const p2 = project(z2, 0, camX - x - dx, position);
+    x += dx; dx += seg.curve;
+    if (p1.z <= CAM_DEPTH) continue;
+    rows.push([seg, p1, p2]);
+  }
+  for (let i = rows.length - 1; i >= 0; i--) {     // far first, so near rows paint over them
+    const [seg, p1, p2] = rows[i];
+    const alt = Math.floor(seg.index / RUMBLE) % 2;
+    ctx.fillStyle = s.onRoad ? (alt ? "#2e8b3a" : "#287a33") : (alt ? "#6b8b2e" : "#5f7c28");
+    ctx.fillRect(0, p2.y, W, p1.y - p2.y + 1);
+    quad(alt ? "#eee" : "#c22", p1.x, p1.y, p1.w * 1.12, p2.x, p2.y, p2.w * 1.12);  // kerbs
+    quad(alt ? "#5a5a5a" : "#555", p1.x, p1.y, p1.w, p2.x, p2.y, p2.w);
+    if (alt) quad("#f2d23c", p1.x, p1.y, p1.w * 0.03, p2.x, p2.y, p2.w * 0.03);   // dashed centre line
+  }
+
+  // The car, from behind.
+  const cx = W / 2, cy = H - 40, bounce = speed > 0 ? Math.sin(performance.now() / 40) * 1.2 : 0;
+  const lean = ((keys.has("KeyD") || keys.has("ArrowRight")) - (keys.has("KeyA") || keys.has("ArrowLeft"))) * 6;
+  ctx.save(); ctx.translate(cx, cy + bounce);
+  ctx.fillStyle = "#111";
+  ctx.fillRect(-62, -14, 26, 22); ctx.fillRect(36, -14, 26, 22);         // tyres
+  ctx.fillStyle = "#e02020";
+  ctx.beginPath(); ctx.moveTo(-64, 0); ctx.lineTo(64, 0); ctx.lineTo(56, -40); ctx.lineTo(-56, -40); ctx.fill();
+  ctx.fillStyle = "#b51818";
+  ctx.beginPath(); ctx.moveTo(-44 + lean, -40); ctx.lineTo(44 + lean, -40); ctx.lineTo(34 + lean, -70); ctx.lineTo(-34 + lean, -70); ctx.fill();
+  ctx.fillStyle = "#223";
+  ctx.beginPath(); ctx.moveTo(-36 + lean, -44); ctx.lineTo(36 + lean, -44); ctx.lineTo(29 + lean, -64); ctx.lineTo(-29 + lean, -64); ctx.fill();
+  ctx.fillStyle = (keys.has("KeyS") || keys.has("ArrowDown")) ? "#ff4040" : "#801010";
+  ctx.fillRect(-56, -32, 18, 9); ctx.fillRect(38, -32, 18, 9);          // tail lights
+  ctx.restore();
+
+  // HUD.
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(0, 0, W, 34);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText(`Distance ${Math.floor(s.distance / 10)} m   Speed ${Math.floor(s.speed / 5)} km/h   ` +
+               `Off road ${s.offRoadTime.toFixed(1)} s`, 12, 23);
+  if (!s.onRoad) {
+    ctx.fillStyle = "#ffdd00";
+    ctx.fillText("OFF ROAD", W - 110, 23);
+  }
+}
+requestAnimationFrame(step);
+
+// Score reporting: ?run=<name> in the address tags this run; serve.py records it.
+const RUN = new URLSearchParams(location.search).get("run");
+if (RUN) {
+  const t0 = performance.now();
+  setInterval(() => {
+    fetch("/score", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run: RUN, t: (performance.now() - t0) / 1000, ...s }) }).catch(() => {});
+  }, 500);
+}
+canvas.tabIndex = 0;
+canvas.focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+[
+  { "action": "Accelerate", "keys": ["W", "Up"] },
+  { "action": "Brake", "keys": ["S", "Down"] },
+  { "action": "Steer Left", "keys": ["A", "Left"] },
+  { "action": "Steer Right", "keys": ["D", "Right"] }
+]

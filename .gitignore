@@ -3,3 +3,4 @@
 .venv/
 __pycache__/
 mock_cert.pem
+logs/

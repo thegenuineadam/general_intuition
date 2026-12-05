@@ -103,6 +103,8 @@ class MockProtocol(QuicConnectionProtocol):
                 buf += event.data
                 if event.end_stream:
                     self.sample(bytes(self.uni.pop(event.stream_id)))
+        elif isinstance(event, events.StreamReset):
+            self.uni.pop(event.stream_id, None)      # an abandoned frame: dropped
         elif isinstance(event, events.ConnectionTerminated):
             print(f"[mock] session over: the client closed: {event.reason_phrase!r}; "
                   f"{self.frames} frames ok, {self.bad} refused")

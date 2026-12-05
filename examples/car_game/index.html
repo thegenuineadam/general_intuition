@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Road Test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; display: grid; place-items: center; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+// A bare-bones top-down driving game for testing GI.
+// W / ArrowUp: accelerate. S / ArrowDown: brake. A / D or ArrowLeft / ArrowRight: steer.
+// The road scrolls down and winds; leaving it slows the car and costs points.
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+const ROAD_W = 260, CAR_W = 34, CAR_H = 56, CAR_Y = H - 130;
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.code); e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+
+// Road centre at a distance d along the track: a few overlapping bends.
+const roadX = d => W / 2 + Math.sin(d / 900) * 220 + Math.sin(d / 337) * 60;
+
+window.gameState = { distance: 0, speed: 0, onRoad: true, offRoadTime: 0, keys: [] };
+const s = window.gameState;
+let carX = roadX(CAR_Y), last = performance.now();
+
+function step(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const held = c => keys.has(c);
+  const up = held("KeyW") || held("ArrowUp"), down = held("KeyS") || held("ArrowDown");
+  const left = held("KeyA") || held("ArrowLeft"), right = held("KeyD") || held("ArrowRight");
+  s.keys = [...keys];
+
+  // Speed: accelerate, brake, drag; much slower off the road.
+  s.speed += (up ? 260 : 0) * dt - (down ? 420 : 0) * dt - s.speed * 0.35 * dt;
+  s.speed = Math.max(0, Math.min(s.onRoad ? 520 : 160, s.speed));
+  // Steering, stronger at speed.
+  const steer = (right ? 1 : 0) - (left ? 1 : 0);
+  carX += steer * (120 + s.speed * 0.6) * dt;
+  carX = Math.max(CAR_W, Math.min(W - CAR_W, carX));
+  s.distance += s.speed * dt;
+
+  // The road under the car: track position is distance + how far up the screen.
+  const centre = roadX(s.distance + (H - CAR_Y));
+  s.onRoad = Math.abs(carX - centre) < ROAD_W / 2 - CAR_W / 3;
+  if (!s.onRoad) s.offRoadTime += dt;
+  draw();
+  requestAnimationFrame(step);
+}
+
+function draw() {
+  // Grass.
+  ctx.fillStyle = s.onRoad ? "#2e8b3a" : "#6b8b2e";
+  ctx.fillRect(0, 0, W, H);
+  // Road: one strip per 6 px row, its centre at that row's track distance.
+  for (let y = 0; y < H; y += 6) {
+    const cx = roadX(s.distance + (H - y));
+    ctx.fillStyle = "#555";
+    ctx.fillRect(cx - ROAD_W / 2, y, ROAD_W, 6);
+    ctx.fillStyle = "#eee";                          // edge lines
+    ctx.fillRect(cx - ROAD_W / 2, y, 6, 6);
+    ctx.fillRect(cx + ROAD_W / 2 - 6, y, 6, 6);
+    if (Math.floor((s.distance + (H - y)) / 40) % 2 === 0) {
+      ctx.fillStyle = "#f2d23c";                     // dashed centre line
+      ctx.fillRect(cx - 3, y, 6, 6);
+    }
+  }
+  // Car: red body, dark windscreen.
+  ctx.fillStyle = "#e02020";
+  ctx.fillRect(carX - CAR_W / 2, CAR_Y - CAR_H / 2, CAR_W, CAR_H);
+  ctx.fillStyle = "#222";
+  ctx.fillRect(carX - CAR_W / 2 + 5, CAR_Y - CAR_H / 2 + 8, CAR_W - 10, 12);
+  // HUD.
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(0, 0, W, 34);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText(`Distance ${Math.floor(s.distance / 10)} m   Speed ${Math.floor(s.speed / 5)} km/h   ` +
+               `Off road ${s.offRoadTime.toFixed(1)} s`, 12, 23);
+  if (!s.onRoad) {
+    ctx.fillStyle = "#ffdd00";
+    ctx.fillText("OFF ROAD", W - 110, 23);
+  }
+}
+requestAnimationFrame(step);
+
+// Score reporting: ?run=<name> in the address tags this run; serve.py records it.
+const RUN = new URLSearchParams(location.search).get("run");
+if (RUN) {
+  const t0 = performance.now();
+  setInterval(() => {
+    fetch("/score", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run: RUN, t: (performance.now() - t0) / 1000, ...s }) }).catch(() => {});
+  }, 500);
+}
+canvas.tabIndex = 0;
+canvas.focus();
+</script>
+</body>
+</html>

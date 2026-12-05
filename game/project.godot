@@ -5,7 +5,7 @@ config_version=5
 
 [application]
 
-config/name="Wizard GI"
+config/name="Witch Trials"
 config/description="A wizard, a broom and a cat. Played live by General Intuition."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")

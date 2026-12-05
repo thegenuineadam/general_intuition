@@ -1,5 +1,5 @@
 extends Control
-## Wizard GI: the screen layout, and the glue between the parts.
+## Witch Trials: the screen layout, the title intro, and the glue between the parts.
 ##
 ##   +---------------------------+-----------+
 ##   |                           | GI's eyes |  <- the exact small picture sent to GI
@@ -30,6 +30,11 @@ const GAME_H := 810
 const PANEL_W := 480
 const SCREEN_H := 1080
 const REPLAY_SECONDS := 8
+const INTRO_SECONDS := 6.0
+const TITLE_GOLD := Color(1.0, 0.84, 0.55)
+
+# The title intro plays once per launch, not again on each replay.
+static var _intro_done := false
 
 const BG := Color(0.07, 0.07, 0.1)
 const CARD := Color(0.12, 0.12, 0.17)
@@ -73,6 +78,7 @@ var _step: Label
 var _banner: Label
 var _frame_clock := 0.0
 var _options := {}
+var _crosshair: Control
 
 
 func _ready() -> void:
@@ -112,11 +118,98 @@ func _ready() -> void:
 	director.order_changed.connect(_on_order)
 	director.form_changed.connect(_on_form)
 	director.finished.connect(_on_finished)
-	director.start(int(_options.get("stage", "0")))
+	_build_crosshair()
 	_on_form(player.form)
+	var stage := int(_options.get("stage", "0"))
+	var want_intro := _options.has("intro") or (not _intro_done and stage == 0 and not _options.has("shot"))
+	if want_intro:
+		_play_intro(stage)
+	else:
+		director.start(stage)
 
 	if _options.has("shot"):
 		_take_test_shot(str(_options["shot"]), float(_options.get("wait", "3")))
+
+
+## The opening: the camera swoops down over the castle to the witch while the
+## title "Witch Trials" fades in and out. The witch waits, and GI gets no
+## orders, until it ends.
+func _play_intro(stage: int) -> void:
+	_intro_done = true
+	player.frozen_for = INTRO_SECONDS + 1.0
+	var cam := Camera3D.new()
+	cam.fov = 60
+	world.add_child(cam)
+	var end_view: Transform3D = player.camera.global_transform
+	var start_view := Transform3D(Basis(), end_view.origin + Vector3(-30, 38, 46))
+	start_view = start_view.looking_at(player.global_position + Vector3(25, 0, -20), Vector3.UP)
+	cam.global_transform = start_view
+	cam.current = true
+
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 1)
+	shade.size = Vector2(GAME_W, GAME_H)
+	add_child(shade)
+	var title := _label("WITCH TRIALS", 120, TITLE_GOLD, self, Vector2(0, 280), GAME_W)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_outline_color", Color(0.15, 0.08, 0.02))
+	title.add_theme_constant_override("outline_size", 18)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.6, 0.2, 0.6))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 40)
+	title.pivot_offset = Vector2(GAME_W / 2.0, 70)
+	title.modulate.a = 0.0
+	title.scale = Vector2(0.85, 0.85)
+	var sub := _label("a magical trial, played live by General Intuition", 30, Color(0.95, 0.9, 0.82), self, Vector2(0, 440), GAME_W)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	sub.add_theme_constant_override("outline_size", 8)
+	sub.modulate.a = 0.0
+	_crosshair.visible = false
+
+	var t := create_tween().set_parallel(true)
+	t.tween_property(shade, "color:a", 0.0, 1.2)
+	t.tween_property(cam, "global_transform", end_view, INTRO_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(title, "modulate:a", 1.0, 1.2).set_delay(0.6)
+	t.tween_property(title, "scale", Vector2(1, 1), 3.0).set_delay(0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(sub, "modulate:a", 1.0, 1.0).set_delay(1.6)
+	t.tween_property(title, "modulate:a", 0.0, 0.8).set_delay(INTRO_SECONDS - 1.2)
+	t.tween_property(sub, "modulate:a", 0.0, 0.8).set_delay(INTRO_SECONDS - 1.2)
+	await get_tree().create_timer(INTRO_SECONDS).timeout
+	player.camera.current = true
+	cam.queue_free()
+	shade.queue_free()
+	title.queue_free()
+	sub.queue_free()
+	player.frozen_for = 0.0
+	director.start(stage)
+
+
+## A crosshair drawn INSIDE the game picture, so GI sees it too. It sits where
+## the spell's straight path is 15 m ahead, so a target under it gets hit.
+func _build_crosshair() -> void:
+	var layer := CanvasLayer.new()
+	_game_view.add_child(layer)
+	_crosshair = Control.new()
+	layer.add_child(_crosshair)
+	for colour_and_size in [[Color(0, 0, 0, 0.7), 8.0], [Color(1, 1, 1, 0.95), 4.0]]:
+		var colour: Color = colour_and_size[0]
+		var thick: float = colour_and_size[1]
+		var arm := 22.0 + (thick - 4.0)
+		for r in [Rect2(-arm - 8, -thick / 2, arm, thick), Rect2(8, -thick / 2, arm, thick),
+				Rect2(-thick / 2, -arm - 8, thick, arm), Rect2(-thick / 2, 8, thick, arm)]:
+			var bar := ColorRect.new()
+			bar.color = colour
+			bar.position = r.position
+			bar.size = r.size
+			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_crosshair.add_child(bar)
+	var dot := ColorRect.new()
+	dot.color = Color(1, 1, 1, 0.95)
+	dot.position = Vector2(-3, -3)
+	dot.size = Vector2(6, 6)
+	_crosshair.add_child(dot)
 
 
 func _read_options() -> Dictionary:
@@ -168,6 +261,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	# Keep the crosshair on the spell's path; show it only while the hero can cast.
+	if _crosshair and player.camera.current:
+		var aim: Vector3 = player.aim_point()
+		var can_cast: bool = player.form == Player.Form.WIZARD and not player.camera.is_position_behind(aim)
+		_crosshair.visible = can_cast
+		if can_cast:
+			_crosshair.position = player.camera.unproject_position(aim)
 	# Grab the game picture at GI's frame rate (20 a second), shrink it to
 	# GI's size, send it, and show that same picture in the panel.
 	_frame_clock += delta
@@ -296,7 +396,7 @@ func _build_layout() -> void:
 	add_child(bar)
 	_step = _label("", 22, MUTED, bar, Vector2(32, 26), GAME_W - 110)
 	_order = _label("", 44, TEXT, bar, Vector2(32, 62), GAME_W - 110)
-	_label("WITCH GI  -  played live by General Intuition", 18, MUTED, bar, Vector2(32, 182), GAME_W - 110)
+	_label("WITCH TRIALS  -  played live by General Intuition", 18, MUTED, bar, Vector2(32, 182), GAME_W - 110)
 
 	# Right panel: what GI sees and does.
 	var x := GAME_W + 20.0

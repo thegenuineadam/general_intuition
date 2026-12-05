@@ -190,7 +190,18 @@ func cast() -> void:
 	_cooldown = 0.35
 	_cast_t = CAST_TIME
 	var ahead := -global_transform.basis.z
-	cast_spell.emit(global_position + Vector3.UP * 1.3 + ahead * 0.7, ahead, self)
+	cast_spell.emit(spell_origin(), ahead, self)
+
+
+## Where a spell leaves the wand. The crosshair is drawn where the spell's
+## straight path is 15 m ahead (see aim_point).
+func spell_origin() -> Vector3:
+	return global_position + Vector3.UP * 1.3 - global_transform.basis.z * 0.7
+
+
+## A point on the spell's path, 15 m ahead: main.gd puts the crosshair over it.
+func aim_point(distance := 15.0) -> Vector3:
+	return spell_origin() - global_transform.basis.z * distance
 
 
 ## Move to a spot and stop, for respawns and for jumping to a step.

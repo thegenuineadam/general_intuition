@@ -173,10 +173,13 @@ impl HttpApi {
     }
 }
 
-struct Output(mpsc::UnboundedSender<Value>);
+struct Output {
+    tx: mpsc::UnboundedSender<Value>,
+    log_actions: bool,
+}
 impl Output {
     fn send(&self, v: Value) {
-        let _ = self.0.send(v);
+        let _ = self.tx.send(v);
     }
 }
 struct Sink {
@@ -219,7 +222,9 @@ impl DeviceSink for Sink {
 }
 impl Sink {
     fn emit(&self, message: Value) {
-        eprintln!("[bridge] action: {}", message);
+        if self.output.log_actions {
+            eprintln!("[bridge] action: {}", message);
+        }
         self.output.send(message);
     }
     fn button(&self, usage: u32, pressed: bool) {
@@ -298,13 +303,20 @@ async fn main() -> Result<()> {
         at_ns: policy_sdk::clock::now_ns(),
     });
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
-    let output = Output(tx);
+    let output = Output {
+        tx,
+        log_actions: env::var("GI_LOG_ACTIONS")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
+    };
     let mut builder = Session::builder().stream(video_name, Video::new(screen.clone()));
     for device in &spec.devices {
         builder = builder.device(
             device.name.clone(),
             Sink {
-                output: Output(output.0.clone()),
+                output: Output {
+                    tx: output.tx.clone(),
+                    log_actions: output.log_actions,
+                },
                 held: HashSet::new(),
                 axes: vec![],
             },

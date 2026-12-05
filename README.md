@@ -44,6 +44,8 @@ GI_BACKEND=rust ./game/play.sh --duel 2
 
 The Rust bridge connects through the official QUIC SDK and forwards the same Godot frames and actions as the Python bridge. The offline mock is currently supported by Python only.
 
+Rust action events go to the game without being logged by default, which avoids synchronous console I/O on every mouse sub-move. Set `GI_LOG_ACTIONS=1` when you need verbose action logs.
+
 ## Run
 
 You need two terminals.

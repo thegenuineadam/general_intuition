@@ -138,6 +138,7 @@ func _ready() -> void:
 	_build_crosshair()
 	_on_form(player.form)
 	var stage := int(_options.get("stage", "0"))
+	director._go_home(director.steps[stage])   # start facing the way to go
 	var want_intro := _options.has("intro") or (not _intro_done and stage == 0 and not _options.has("shot"))
 	if want_intro:
 		_play_intro(stage)

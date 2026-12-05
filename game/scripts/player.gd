@@ -40,6 +40,7 @@ const ANIMALS := [Form.CAT, Form.FROG, Form.SHEEP]
 const GRAVITY := 24.0
 const TURN_PER_PIXEL := 0.0025
 const TILT_PER_PIXEL := 0.0015
+const TURN_WITH_KEYS := 1.6        # radians a second that A/D turn the hero
 
 # One value per form, in the order WIZARD, BROOM, CAT, FROG, SHEEP.
 const RADIUS := [0.4, 0.5, 0.25, 0.3, 0.4]
@@ -273,6 +274,10 @@ func _move_inner(delta: float) -> void:
 
 	var forward := _axis("KeyW", "ArrowUp", "KeyS", "ArrowDown")
 	var sideways := _axis("KeyD", "ArrowRight", "KeyA", "ArrowLeft")
+	# GI rarely moves the mouse, so A/D also turn the hero (and its camera)
+	# toward the way it walks; a held D then walks a circle instead of into a wall.
+	if sideways != 0.0 and not climbing:
+		rotation.y -= sideways * TURN_WITH_KEYS * delta
 	var wish := -global_transform.basis.z * forward + global_transform.basis.x * sideways
 	wish.y = 0.0
 	if wish.length() > 1.0:

@@ -35,20 +35,20 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 	# Each step: two wordings, what to mark, how it is checked, and where to respawn.
 	var ring_points: Array = World.RING_POINTS
 	steps = [
-		{"say": ["Find the yellow door ahead, run along the path to it and walk through it", "Look for the yellow door on screen, then Move Forward through it"],
+		{"say": ["Run to the yellow door", "Walk through the yellow door"],
 			"target": world.arch, "height": 6.0, "check": "door", "home": Vector3(0, 0.1, 6),
 			"path": [Vector3(0, 0, 5), Vector3(0, 0, -6), Vector3(2, 0, -12), Vector3(5, 0, -14), Vector3(9, 0, -14)]},
-		{"say": ["Find the big green troll on screen, face it and Shoot it until it falls", "Turn to the green troll, keep it in the middle of the screen and Shoot it"],
+		{"say": ["Shoot the green troll", "Shoot at the big green troll"],
 			"target": world.troll, "height": 9.0, "check": "troll", "home": Vector3(28, 3.1, -14), "big_arrow": true,
 			"path": [Vector3(12, 0.4, -14), Vector3(26, 3, -14), Vector3(33, 3, -14)]},
-		{"say": ["Find the red broom on screen, then walk along the path to pick it up", "Look for the red broom, turn to it and Move Forward until you reach it"],
+		{"say": ["Walk to the red broom", "Go to the red broom"],
 			"target": world.broom_item, "height": 1.6, "check": "broom", "home": Vector3(36, 3.1, -9),
 			"path": [Vector3(36, 3, -12), Vector3(38, 3, -8), Vector3(38, 3, -3.5), Vector3(38, 0, 12), Vector3(38, 0, 21)]},
 	]
 	for i in world.rings.size():
 		var ring: Node3D = world.rings[i]
 		var before: Vector3 = Vector3(36, 2, 28) if i == 0 else ring_points[i - 1]
-		steps.append({"say": ["Find the blue ring on screen, turn to face it and fly into its centre", "Look for the glowing blue ring, steer to its middle and fly straight through it"],
+		steps.append({"say": ["Fly through the blue ring", "Fly to the blue ring"],
 			"target": ring, "height": 4.6, "check": "ring", "ring": i, "home": before,
 			"crumbs": [before, ring.position]})
 	steps.append({"say": ["Find the purple platform below, fly down to it and land on top of it", "Look for the purple platform, steer to it and Crouch to fly down and land on it"],
@@ -69,7 +69,7 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 	steps.append({"say": ["Walk up the ramp to the red lantern", "Go to the red lantern"],
 		"target": world.lantern_top, "height": 3.0, "check": "lantern", "color": World.RED, "home": Vector3(227.5, 5.6, 22),
 		"path": [Vector3(228, 5.5, 23), Vector3(229, 5.5, 26.8), Vector3(234, 8.5, 26.8), Vector3(236, 8.5, 26.8)]})
-	steps.append({"say": ["Find the glowing yellow portal on screen, run to it and walk into it", "Look for the yellow portal, turn to face it and Move Forward into it"],
+	steps.append({"say": ["Walk into the yellow portal", "Run to the yellow portal"],
 		"target": world.portal, "height": 3.6, "check": "portal", "home": Vector3(236, 8.6, 26.8),
 		"path": [Vector3(236, 8.5, 26.4), Vector3(237.3, 8.5, 25.4)]})
 

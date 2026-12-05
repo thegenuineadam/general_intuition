@@ -76,6 +76,7 @@ struct Created {
     region: Option<String>,
     policy_connection: Grant,
 }
+#[derive(Clone)]
 struct HttpApi {
     key: String,
 }
@@ -341,9 +342,13 @@ async fn main() -> Result<()> {
         created.model_id, width, height, fps
     );
     if let Some(instruction) = args.instruction.clone() {
-        if let Err(e) = api.steer(&created.id, Some(instruction)) {
-            eprintln!("[bridge] instruction failed: {e}");
-        }
+        let api = api.clone();
+        let session_id = created.id.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(e) = api.steer(&session_id, Some(instruction)) {
+                eprintln!("[bridge] instruction failed: {e}");
+            }
+        });
     }
     eprintln!("[bridge] listening on 127.0.0.1:{}", args.port);
     let (stream, addr) = listener.accept().await?;
@@ -369,8 +374,27 @@ async fn main() -> Result<()> {
                     match kind {
                         b'F' if payload.len() == (width*height*3) as usize => screen.set(VideoFrame { width, height, data: Bytes::from(payload), at_ns: policy_sdk::clock::now_ns() }),
                         b'F' => write_json(&mut writer, &json!({"type":"error","message":"frame dimensions do not match hello"})).await?,
-                        b'S' => { if let Err(e) = api.steer(&created.id, if payload.is_empty(){None}else{Some(String::from_utf8_lossy(&payload).into_owned())}) { write_json(&mut writer,&json!({"type":"error","message":e.to_string()})).await?; } },
-                        b'R' => { if let Err(e) = api.call("POST",&format!("/v1/sessions/{}/reset",created.id),None) { write_json(&mut writer,&json!({"type":"error","message":e.to_string()})).await?; } },
+                        b'S' => {
+                            let api = api.clone();
+                            let session_id = created.id.clone();
+                            let instruction = if payload.is_empty() { None } else { Some(String::from_utf8_lossy(&payload).into_owned()) };
+                            let tx = output.tx.clone();
+                            tokio::task::spawn_blocking(move || {
+                                if let Err(e) = api.steer(&session_id, instruction) {
+                                    let _ = tx.send(json!({"type":"error","message":format!("steer failed: {e}")}));
+                                }
+                            });
+                        },
+                        b'R' => {
+                            let api = api.clone();
+                            let session_id = created.id.clone();
+                            let tx = output.tx.clone();
+                            tokio::task::spawn_blocking(move || {
+                                if let Err(e) = api.call("POST", &format!("/v1/sessions/{session_id}/reset"), None) {
+                                    let _ = tx.send(json!({"type":"error","message":format!("reset failed: {e}")}));
+                                }
+                            });
+                        },
                         b'Q' => { ended_reason="client quit".into(); break; },
                         _ => write_json(&mut writer,&json!({"type":"error","message":"unknown bridge message"})).await?,
                     }

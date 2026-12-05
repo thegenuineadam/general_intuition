@@ -228,6 +228,32 @@ func _physics_process(delta: float) -> void:
 
 ## Everything about moving: keys in, velocity out.
 func _move(delta: float) -> void:
+	var before := global_position
+	_move_inner(delta)
+	_keep_out_of_walls(before)
+
+
+## Safety net against slipping through a wall: look along the line the hero
+## just travelled; if it crosses a solid wall, put the hero back where it was.
+func _keep_out_of_walls(before: Vector3) -> void:
+	var after := global_position
+	if before.distance_to(after) < 0.05:
+		return
+	var lift := Vector3.UP * minf(0.3, HEIGHT[form] * 0.5)
+	var query := PhysicsRayQueryParameters3D.create(before + lift, after + lift)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var normal: Vector3 = hit["normal"]
+	if absf(normal.y) > 0.7:
+		return   # a floor or ceiling: ordinary landing, not a wall
+	global_position = before
+	velocity = Vector3(0.0, minf(velocity.y, 0.0), 0.0)
+
+
+## The real movement code (see _move).
+func _move_inner(delta: float) -> void:
 	if frozen_for > 0.0:
 		frozen_for -= delta
 		velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
@@ -254,6 +280,7 @@ func _move(delta: float) -> void:
 			# Flight assist: with no up/down key held, drift toward the ring's height.
 			target.y = clampf((assist_alt - global_position.y) * 1.5, -4.0, 4.0)
 		velocity = velocity.lerp(target, clampf(3.0 * delta, 0.0, 1.0))
+		velocity = velocity.limit_length(SPEED[form] + 1.0)   # never faster than the broom's top speed
 		# Lean into the turn and the climb, so the flying reads on screen.
 		_models[form].rotation.x = lerpf(_models[form].rotation.x, -velocity.y * 0.04, 0.1)
 		_models[form].rotation.z = lerpf(_models[form].rotation.z, -sideways * 0.25, 0.1)
@@ -292,8 +319,8 @@ func _move_ground(delta: float, forward: float, sideways: float, wish: Vector3) 
 		if is_cat and _crouching and space and wish.length() > 0.1 and _pounce_cooldown <= 0.0:
 			# Pounce: a long, low leap.
 			var leap := wish.normalized()
-			velocity.x = leap.x * 14.0
-			velocity.z = leap.z * 14.0
+			velocity.x = leap.x * 12.0
+			velocity.z = leap.z * 12.0
 			velocity.y = 4.5
 			_pounce_cooldown = 0.9
 			_stretch = 0.2

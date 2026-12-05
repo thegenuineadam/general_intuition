@@ -57,12 +57,21 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 	steps.append({"say": ["Run through the brown door", "Go to the brown door"],
 		"target": world.hall_door, "height": 6.0, "check": "hall", "home": Vector3(152, 0.4, 22),
 		"path": [Vector3(152, 0.3, 22), Vector3(161, 0.3, 22), Vector3(168, 0, 22)]})
-	steps.append({"say": ["Run under the tables to the green potion", "Climb up to the green potion"],
-		"target": world.potion, "height": 1.6, "check": "potion", "home": Vector3(173.5, 0.1, 22),
-		"path": [Vector3(173, 0, 22), Vector3(212, 0, 22), Vector3(221, 0, 22)]})
+	steps.append({"say": ["Climb up to the hole in the wall", "Climb the brown wall"],
+		"target": world.hole, "height": 1.9, "check": "hole", "home": Vector3(173.5, 0.1, 22), "wall_arrows": true,
+		"path": [Vector3(173, 0, 22), Vector3(180, 0, 22), Vector3(187.5, 0, 22)]})
+	steps.append({"say": ["Jump over the gap to the blue lantern", "Run and jump to the blue lantern"],
+		"target": world.lantern_gap, "height": 3.0, "check": "lantern", "color": World.BLUE, "home": Vector3(197, 0.1, 22),
+		"path": [Vector3(196, 0, 22), Vector3(203, 0, 22), Vector3(212, 0, 22), Vector3(214, 0, 22)]})
+	steps.append({"say": ["Run up to the green potion", "Climb up to the green potion"],
+		"target": world.potion, "height": 1.6, "check": "potion", "home": Vector3(212, 0.1, 22),
+		"path": [Vector3(213, 0, 22), Vector3(219, 0, 22), Vector3(221.5, 0, 22)]})
+	steps.append({"say": ["Walk up the ramp to the red lantern", "Go to the red lantern"],
+		"target": world.lantern_top, "height": 3.0, "check": "lantern", "color": World.RED, "home": Vector3(227.5, 5.6, 22),
+		"path": [Vector3(228, 5.5, 23), Vector3(229, 5.5, 26.8), Vector3(234, 8.5, 26.8), Vector3(236, 8.5, 26.8)]})
 	steps.append({"say": ["Walk into the yellow portal", "Run to the yellow portal"],
-		"target": world.portal, "height": 3.6, "check": "portal", "home": Vector3(228.5, 5.6, 22),
-		"path": [Vector3(229, 5.5, 22), Vector3(234, 5.5, 22)]})
+		"target": world.portal, "height": 3.6, "check": "portal", "home": Vector3(236, 8.6, 26.8),
+		"path": [Vector3(236, 8.5, 26.4), Vector3(237.3, 8.5, 25.4)]})
 
 
 ## Start the game at a step. Earlier steps are finished at once (for testing).
@@ -91,6 +100,8 @@ func _begin(n: int) -> void:
 	var s: Dictionary = steps[n]
 	world.mark(s["target"], s["height"])
 	world.show_troll_arrow(s.get("big_arrow", false))
+	world.show_wall_arrows(s.get("wall_arrows", false))
+	world.light_lantern(s["target"] if s["check"] == "lantern" else null, s.get("color", World.BLUE))
 	if s.has("path"):
 		world.show_path(s["path"])
 	elif s.has("crumbs"):
@@ -132,10 +143,14 @@ func _is_done(s: Dictionary) -> bool:
 			return world.on_platform(at)
 		"hall":
 			return world.in_hall(at)
+		"hole":
+			return world.through_hole(at) and at.y < 2.2
+		"lantern":
+			return world.at_lantern(at, s["target"])
 		"potion":
 			return world.at_potion(at)
 		"portal":
-			return at.distance_to(world.portal.global_position) < 3.0
+			return at.distance_to(world.portal.global_position) < 3.6
 	return false
 
 
@@ -143,7 +158,8 @@ func _is_done(s: Dictionary) -> bool:
 func _complete(s: Dictionary, quick := false) -> void:
 	match s["check"]:
 		"door":
-			world.close_gate("door", quick)    # the portcullis drops behind the hero
+			world.close_gate("door", quick)    # a plain stone block drops behind the hero
+			world.hide_yellow_door()
 		"troll":
 			if world.troll_hp > 0:
 				world.kill_troll()
@@ -165,6 +181,7 @@ func _complete(s: Dictionary, quick := false) -> void:
 			form_changed.emit(player.form)
 		"hall":
 			world.close_gate("hall", quick)
+			world.hide_brown_door()
 		"potion":
 			world.drink_potion()
 			world.seal_ledge(quick)

@@ -1,0 +1,5 @@
+﻿aioquic>=1.9
+av>=14
+numpy
+# optional, for examples/example_client.py --screen
+# pillow

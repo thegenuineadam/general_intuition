@@ -1,0 +1,5 @@
+﻿# Your GI API key. Never commit it.
+.env
+.venv/
+__pycache__/
+mock_cert.pem

@@ -33,25 +33,36 @@ func setup(the_world: Node3D, the_player: CharacterBody3D, the_link: Node) -> vo
 	player = the_player
 	link = the_link
 	# Each step: two wordings, what to mark, how it is checked, and where to respawn.
+	var ring_points: Array = World.RING_POINTS
 	steps = [
 		{"say": ["Run to the yellow door", "Walk through the yellow door"],
-			"target": world.arch, "height": 6.0, "check": "door", "home": Vector3(0, 0.1, 6)},
+			"target": world.arch, "height": 6.0, "check": "door", "home": Vector3(0, 0.1, 6),
+			"path": [Vector3(0, 0, 5), Vector3(0, 0, -6), Vector3(2, 0, -12), Vector3(5, 0, -14), Vector3(9, 0, -14)]},
 		{"say": ["Shoot the green troll", "Shoot at the big green troll"],
-			"target": world.troll, "height": 4.6, "check": "troll", "home": Vector3(0, 0.1, -34)},
+			"target": world.troll, "height": 9.0, "check": "troll", "home": Vector3(28, 3.1, -14), "big_arrow": true,
+			"path": [Vector3(12, 0.4, -14), Vector3(26, 3, -14), Vector3(33, 3, -14)]},
 		{"say": ["Walk to the red broom", "Go to the red broom"],
-			"target": world.broom_item, "height": 1.6, "check": "broom", "home": Vector3(0, 0.1, -58)},
+			"target": world.broom_item, "height": 1.6, "check": "broom", "home": Vector3(36, 3.1, -9),
+			"path": [Vector3(36, 3, -12), Vector3(38, 3, -8), Vector3(38, 3, -3.5), Vector3(38, 0, 12), Vector3(38, 0, 21)]},
 	]
 	for i in world.rings.size():
 		var ring: Node3D = world.rings[i]
-		var before: Vector3 = Vector3(0, 3, -72) if i == 0 else world.rings[i - 1].position
+		var before: Vector3 = Vector3(36, 2, 28) if i == 0 else ring_points[i - 1]
 		steps.append({"say": ["Fly through the blue ring", "Fly to the blue ring"],
-			"target": ring, "height": 4.6, "check": "ring", "ring": i, "home": before})
+			"target": ring, "height": 4.6, "check": "ring", "ring": i, "home": before,
+			"crumbs": [before, ring.position]})
 	steps.append({"say": ["Fly down to the purple platform", "Land on the purple platform"],
-		"target": world.platform, "height": 3.0, "check": "land", "home": Vector3(3, 4, -160)})
-	steps.append({"say": ["Run under the brown tables to the green potion", "Run to the green potion"],
-		"target": world.potion, "height": 1.6, "check": "potion", "home": Vector3(0, 0.4, -180)})
+		"target": world.platform, "height": 3.0, "check": "land", "home": ring_points[ring_points.size() - 1],
+		"crumbs": [ring_points[ring_points.size() - 1], Vector3(156, 1, 22)]})
+	steps.append({"say": ["Run through the brown door", "Go to the brown door"],
+		"target": world.hall_door, "height": 6.0, "check": "hall", "home": Vector3(152, 0.4, 22),
+		"path": [Vector3(152, 0.3, 22), Vector3(161, 0.3, 22), Vector3(168, 0, 22)]})
+	steps.append({"say": ["Run under the tables to the green potion", "Climb up to the green potion"],
+		"target": world.potion, "height": 1.6, "check": "potion", "home": Vector3(173.5, 0.1, 22),
+		"path": [Vector3(173, 0, 22), Vector3(212, 0, 22), Vector3(221, 0, 22)]})
 	steps.append({"say": ["Walk into the yellow portal", "Run to the yellow portal"],
-		"target": world.portal, "height": 3.6, "check": "portal", "home": Vector3(0, 0.1, -241)})
+		"target": world.portal, "height": 3.6, "check": "portal", "home": Vector3(228.5, 5.6, 22),
+		"path": [Vector3(229, 5.5, 22), Vector3(234, 5.5, 22)]})
 
 
 ## Start the game at a step. Earlier steps are finished at once (for testing).
@@ -60,14 +71,32 @@ func start(at_step := 0) -> void:
 	for i in at_step:
 		_complete(steps[i], true)
 	if at_step > 0:
-		player.teleport(steps[at_step]["home"])
+		_go_home(steps[at_step])
 	_begin(at_step)
+
+
+## Put the hero at a step's home spot, turned toward the target.
+func _go_home(s: Dictionary) -> void:
+	var home: Vector3 = s["home"]
+	player.teleport(home)
+	var to: Vector3 = s["target"].global_position - home if is_instance_valid(s["target"]) else Vector3(0, 0, -1)
+	if s["check"] == "door":
+		to = Vector3(0, 0, -1)
+	if Vector2(to.x, to.z).length() > 0.5:
+		player.rotation.y = atan2(-to.x, -to.z)
 
 
 func _begin(n: int) -> void:
 	step = n
 	var s: Dictionary = steps[n]
 	world.mark(s["target"], s["height"])
+	world.show_troll_arrow(s.get("big_arrow", false))
+	if s.has("path"):
+		world.show_path(s["path"])
+	elif s.has("crumbs"):
+		world.show_crumbs(s["crumbs"][0], s["crumbs"][1])
+	else:
+		world.clear_guides()
 	if s["check"] == "ring":
 		world.light_ring(s["ring"])
 		player.assist_alt = world.rings[s["ring"]].position.y - 0.8
@@ -92,7 +121,7 @@ func _is_done(s: Dictionary) -> bool:
 	var at: Vector3 = player.global_position
 	match s["check"]:
 		"door":
-			return at.z < -31.5
+			return at.x > 12.5 and absf(at.z + 14.0) < 6.0
 		"troll":
 			return world.troll_hp <= 0
 		"broom":
@@ -101,8 +130,10 @@ func _is_done(s: Dictionary) -> bool:
 			return world.ring_hit(s["ring"], at + Vector3.UP * 0.8)
 		"land":
 			return world.on_platform(at)
+		"hall":
+			return world.in_hall(at)
 		"potion":
-			return Vector2(at.x, at.z).distance_to(Vector2(world.potion.global_position.x, world.potion.global_position.z)) < 1.2
+			return world.at_potion(at)
 		"portal":
 			return at.distance_to(world.portal.global_position) < 3.0
 	return false
@@ -111,11 +142,16 @@ func _is_done(s: Dictionary) -> bool:
 ## What finishing a step does to the game. quick=true skips the effects.
 func _complete(s: Dictionary, quick := false) -> void:
 	match s["check"]:
+		"door":
+			world.close_gate("door", quick)    # the portcullis drops behind the hero
 		"troll":
 			if world.troll_hp > 0:
 				world.kill_troll()
+			if quick:
+				world.open_gate("exit", true)
 		"broom":
 			world.take_broom()
+			world.close_gate("exit", quick)    # no way back up the ramp
 			player.set_form(Player.Form.BROOM)
 			form_changed.emit(player.form)
 		"ring":
@@ -127,8 +163,11 @@ func _complete(s: Dictionary, quick := false) -> void:
 				player.frozen_for = 1.2
 			player.set_form(Player.Form.CAT)
 			form_changed.emit(player.form)
+		"hall":
+			world.close_gate("hall", quick)
 		"potion":
 			world.drink_potion()
+			world.seal_ledge(quick)
 			if not quick:
 				world.puff(player.global_position + Vector3.UP * 0.5, World.GREEN)
 			player.set_form(Player.Form.WIZARD)
@@ -140,7 +179,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var s: Dictionary = steps[step]
 	if player.global_position.y < FALL_LIMIT:
-		player.teleport(s["home"])
+		_go_home(s)
 	if _is_done(s):
 		_complete(s)
 		if step == steps.size() - 1:

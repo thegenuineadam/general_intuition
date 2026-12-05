@@ -73,6 +73,7 @@ var director: Node
 var _voice: Node
 var _mic_on := false
 var _mic_button: Button
+var _ptt_held := false   # push-to-talk: hold V to speak an order
 
 var _game_view: SubViewport
 var _eyes_texture: ImageTexture
@@ -152,7 +153,7 @@ func _ready() -> void:
 	_voice = preload("res://scripts/voice.gd").new()
 	add_child(_voice)
 	_voice.heard.connect(_on_voice)
-	_voice.muted = not _mic_on
+	_voice.set_mic(_mic_on)
 
 	if _options.has("shot"):
 		_take_test_shot(str(_options["shot"]), float(_options.get("wait", "3")))
@@ -280,6 +281,12 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		player.look(event.relative.x, event.relative.y)
 		_mouse_motion += event.relative
+	elif event is InputEventKey and event.physical_keycode == KEY_V and not event.echo:
+		# Push-to-talk: the sidecar records while V is down and sends on release.
+		_ptt_held = event.pressed
+		if _voice != null:
+			_voice.set_ptt(_ptt_held)
+		_update_mic_button()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -348,8 +355,7 @@ func _exit_tree() -> void:
 
 
 func _on_voice(text: String) -> void:
-	if not _mic_on:
-		return
+	# voice.gd lets a line through only with the MIC on or push-to-talk (V) held.
 	link.steer(text)
 	director.hold(5.0)   # the spoken order rules briefly; step changes still speak at once
 	_order.text = "\"%s\"" % text
@@ -358,12 +364,16 @@ func _on_voice(text: String) -> void:
 func _toggle_mic() -> void:
 	_mic_on = not _mic_on
 	if _voice != null:
-		_voice.muted = not _mic_on
+		_voice.set_mic(_mic_on)
 	_update_mic_button()
 
 
 func _update_mic_button() -> void:
-	_mic_button.text = "MIC ON" if _mic_on else "MIC OFF"
+	if _ptt_held:
+		_mic_button.text = "TALKING"
+		_mic_button.modulate = Color(1.0, 0.85, 0.4)
+		return
+	_mic_button.text = "MIC ON" if _mic_on else "MIC OFF  (hold V)"
 	_mic_button.modulate = Color(0.55, 1.0, 0.6) if _mic_on else Color(1.0, 0.55, 0.55)
 
 
@@ -554,8 +564,8 @@ func _build_layout() -> void:
 
 	# Mic toggle: while on, spoken orders (game/voice_steer.py) steer GI.
 	_mic_button = Button.new()
-	_mic_button.position = Vector2(bar.size.x - 200, 24)
-	_mic_button.size = Vector2(168, 56)
+	_mic_button.position = Vector2(bar.size.x - 300, 24)
+	_mic_button.size = Vector2(268, 56)
 	_mic_button.focus_mode = Control.FOCUS_NONE
 	_mic_button.add_theme_font_size_override("font_size", 24)
 	_mic_button.pressed.connect(_toggle_mic)

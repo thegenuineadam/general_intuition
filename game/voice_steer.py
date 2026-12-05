@@ -5,16 +5,21 @@
     .venv/bin/python game/voice_steer.py --test "Jump"   # no mic: send one line and exit
     .venv/bin/python game/voice_steer.py --wav say.wav   # no mic: transcribe a file and send
 
-Pipeline: microphone -> energy-gated utterances -> local whisper
-(faster-whisper) -> one UDP packet per utterance to the game
-(scripts/voice.gd, port 8790). The game's MIC button decides whether the
-words reach GI. Keep orders short and GI-shaped: verb first, colours, no
+Pipeline: microphone -> utterances -> local whisper (faster-whisper) -> one
+UDP packet per utterance to the game (scripts/voice.gd, port 8790).
+
+The game says when to listen, on UDP 8791: "ptt 1"/"ptt 0" while its
+push-to-talk key (V) is held - the clip goes the instant V is let go, no
+waiting for quiet - and "mic 1"/"mic 0" for hands-free mode (MIC button),
+where an utterance ends after 0.25 s of quiet. With both off nothing is
+transcribed, and only the newest clip is ever transcribed, so room chatter
+can't build a backlog in front of your order. Keep orders short and GI-shaped: verb first, colours, no
 negation ("Fly through the blue ring"). Capped at 120 characters.
 
 Built for low latency: transcription runs on its own thread so the mic never
 pauses, the model is warmed up before listening, Apple-GPU (MPS) is tried
-first, and an utterance ends after only 0.4 s of quiet - so speak, stop, and
-it is away. First run downloads the model (~75 MB); macOS will ask for
+first, and an utterance ends after only 0.25 s of quiet - so speak, stop, and
+it is away (or hold V and let go). First run downloads the model (~75 MB); macOS will ask for
 microphone permission for your terminal.
 """
 
@@ -28,6 +33,7 @@ import time
 MAX_CHARS = 120
 RATE = 16000
 BLOCK = RATE // 20  # 50 ms blocks: fine-grained end-of-speech detection
+CONTROL_PORT = 8791
 
 
 def send(sock, port, text):
@@ -73,8 +79,10 @@ def main():
     p.add_argument("--test", help="send this text over UDP and exit (no mic, no model)")
     p.add_argument("--wav", help="transcribe this 16 kHz mono wav and send it (no mic)")
     p.add_argument("--energy", type=float, default=0.012, help="speech threshold (rms)")
-    p.add_argument("--silence", type=float, default=0.4, help="seconds of quiet that end an utterance")
+    p.add_argument("--silence", type=float, default=0.25, help="seconds of quiet that end an utterance")
     p.add_argument("--max-s", type=float, default=6.0, help="longest utterance")
+    p.add_argument("--hands-free", action="store_true",
+                   help="start with the mic on (the game normally switches it)")
     args = p.parse_args()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -93,14 +101,52 @@ def main():
         return 0 if send(sock, args.port, text) else 1
 
     import sounddevice as sd
-    model = load_model(args.model)
 
+    # What the game wants: hands-free mic on/off, and push-to-talk held or not.
+    # Listen for it before the model loads, so the first messages aren't lost.
+    state = {"mic": args.hands_free, "ptt": False}
+    lock = threading.Lock()
+    ptt_clip: list = []
     utterances: "queue.Queue" = queue.Queue()
+
+    def control():
+        ctl = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        ctl.bind(("127.0.0.1", CONTROL_PORT))
+        while True:
+            msg = ctl.recv(64).decode("utf-8", "replace").split()
+            if len(msg) != 2 or msg[0] not in ("mic", "ptt"):
+                continue
+            on = msg[1] == "1"
+            with lock:
+                if msg[0] == "mic":
+                    if state["mic"] != on:
+                        print(f"mic {'on' if on else 'off'}", flush=True)
+                    state["mic"] = on
+                elif on and not state["ptt"]:
+                    state["ptt"] = True
+                    ptt_clip.clear()
+                elif not on and state["ptt"]:
+                    state["ptt"] = False      # V let go: send the clip now
+                    if ptt_clip and len(ptt_clip) * BLOCK / RATE >= 0.3:
+                        utterances.put((np.concatenate(ptt_clip), time.monotonic()))
+                    ptt_clip.clear()
+
+    threading.Thread(target=control, daemon=True).start()
+    model = load_model(args.model)
 
     def worker():  # transcription off the audio thread: the mic never pauses
         last_sent, last_at = "", 0.0
         while True:
             audio, spoken_at = utterances.get()
+            skipped = 0
+            while True:                   # only the newest clip matters
+                try:
+                    audio, spoken_at = utterances.get_nowait()
+                    skipped += 1
+                except queue.Empty:
+                    break
+            if skipped:
+                print(f"(skipped {skipped} older clip(s))", flush=True)
             text = transcribe(model, audio)
             now = time.monotonic()
             if text and not (text == last_sent and now - last_at < 3):
@@ -114,6 +160,14 @@ def main():
     def on_audio(block, frames, t, status):
         nonlocal voiced, quiet_blocks
         mono = block[:, 0]
+        with lock:
+            if state["ptt"]:              # push-to-talk: keep everything, no gate
+                ptt_clip.append(mono.copy())
+                voiced, quiet_blocks = [], 0
+                return
+            if not state["mic"]:          # nobody listening: transcribe nothing
+                voiced, quiet_blocks = [], 0
+                return
         level = float(np.sqrt(np.mean(mono ** 2)))
         if level >= args.energy:
             voiced.append(mono.copy())
@@ -128,7 +182,8 @@ def main():
             if len(audio) / RATE >= 0.3:  # shorter than any order
                 utterances.put((audio, time.monotonic()))
 
-    print(f"listening (threshold {args.energy}; speak an order, pause, it sends). Ctrl-C stops.", flush=True)
+    print(f"listening (hold V in the game, or MIC on: threshold {args.energy}, "
+          f"{args.silence} s pause sends). Ctrl-C stops.", flush=True)
     with sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
                         blocksize=BLOCK, callback=on_audio):
         try:

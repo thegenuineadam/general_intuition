@@ -1,0 +1,9 @@
+[
+  { "action": "Move Forward", "keys": ["W"] },
+  { "action": "Move Backward", "keys": ["S"] },
+  { "action": "Move Left", "keys": ["A"] },
+  { "action": "Move Right", "keys": ["D"] },
+  { "action": "Jump", "keys": ["Space"] },
+  { "action": "Crouch", "keys": ["LShiftKey"] },
+  { "action": "Shoot", "keys": ["LButton"] }
+]

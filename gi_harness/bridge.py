@@ -110,9 +110,11 @@ class Bridge:
 
     def run(self, seconds: float = None, instruction: str = None):
         threading.Thread(target=self.writer, daemon=True).start()
-        threading.Thread(target=self.serve, daemon=True).start()
         self.session.push_frame(bytes(self.frame_size))   # black until the client sends its own
         self.session.start()
+        # Only take clients once the session runs: a client that attached
+        # during start() stalled the session (seen with the Godot game).
+        threading.Thread(target=self.serve, daemon=True).start()
         log(f"session running: model {self.session.ready.model_id}, video "
             f"{self.session.video.width}x{self.session.video.height} @ {self.session.video.sample_rate} Hz, "
             f"codec {self.session.stats.codec}")

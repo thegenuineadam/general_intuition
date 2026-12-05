@@ -17,7 +17,10 @@ uniform float variation = 0.16;              // how much one block differs from 
 uniform float grain_amount = 0.3;
 uniform float grime = 0.35;
 uniform float groove_width = 0.035;          // metres
-uniform float bump_depth = 0.012;            // metres
+uniform float bump_depth = 0.016;            // metres
+uniform float wood = 0.0;                    // 1 = planks: grain lines, knots, varnish
+uniform float wetness = 0.0;                 // floors: damp puddles in low patches
+uniform float soot = 0.35;                   // dark smoke stains, large scale
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -70,10 +73,35 @@ void fragment() {
 		float dirt = 1.0 - smoothstep(0.0, 1.8 + grain, world_pos.y);
 		col *= 1.0 - grime * dirt;
 	}
+	// Big slow colour drift and soot, so long walls and floors are not repetitive.
+	float large = fbm(p * 0.13 + 4.0);
+	col *= 0.85 + 0.3 * large;
+	col = mix(col, col * vec3(0.55, 0.52, 0.5), soot * smoothstep(0.55, 0.85, fbm(p * 0.35 + 11.0)));
+	float rough = mix(0.82, 1.0, groove) - speck * 0.08;
+	float extra_bump = 0.0;
+	if (wood > 0.5) {
+		// Grain runs along the long side of each plank.
+		vec2 gp = size.x > size.y ? vec2(p.x * 0.5, p.y * 22.0) : vec2(p.x * 22.0, p.y * 0.5);
+		float rings = sin((gp.y + gp.x * 0.0) + fbm(gp * 0.7 + id * 9.0) * 7.0);
+		float lines = smoothstep(0.7, 1.0, rings);
+		col *= 1.0 - 0.18 * lines - 0.08 * fbm(gp * 2.0);
+		// A knot now and then.
+		vec2 kc = cell + vec2(hash12(cell + 2.0), hash12(cell + 5.0));
+		float knot = step(0.82, hash12(cell + 9.0)) * (1.0 - smoothstep(0.02, 0.1, length((q - kc) * size)));
+		col = mix(col, col * 0.45, knot);
+		rough = 0.45 + 0.25 * speck;           // varnish sheen
+		extra_bump = lines * 0.2;
+	}
+	if (is_floor && wetness > 0.0) {
+		float puddle = smoothstep(0.52, 0.62, fbm(p * 0.22 + 31.0)) * wetness;
+		col *= 1.0 - 0.45 * puddle;
+		rough = mix(rough, 0.08, puddle);
+		extra_bump -= puddle * 0.8;
+	}
 	ALBEDO = col;
-	ROUGHNESS = mix(0.82, 1.0, groove) - speck * 0.08;
+	ROUGHNESS = clamp(rough, 0.04, 1.0);
 
-	float height = (1.0 - groove) * (0.6 + 0.4 * grain) - speck * 0.1;
+	float height = (1.0 - groove) * (0.6 + 0.4 * grain) - speck * 0.1 + extra_bump;
 	NORMAL = bump_normal(VERTEX, NORMAL, height * bump_depth);
-	AO = mix(1.0, 0.55, groove);
+	AO = mix(1.0, 0.4, groove);
 }

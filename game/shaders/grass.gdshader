@@ -26,6 +26,11 @@ void fragment() {
 	vec3 col = base_color;
 	col *= 0.82 + 0.36 * patches;
 	col = mix(col, col * vec3(1.15, 1.08, 0.85), smoothstep(0.55, 0.8, tufts) * 0.5);  // dry yellowish tufts
+	// Clover patches (cooler, softer) and bare dirt (brown), both muted.
+	float clover = smoothstep(0.6, 0.75, fbm(p * 0.35 + 5.0));
+	col = mix(col, col * vec3(0.9, 1.08, 1.0), clover * 0.6);
+	float dirt = smoothstep(0.66, 0.8, fbm(p * 0.18 + 21.0));
+	col = mix(col, vec3(0.24, 0.2, 0.15), dirt * 0.4);
 	col *= 1.0 + (stripe - 0.5) * 2.0 * stripe_amount;
 	col *= 0.92 + 0.16 * blades;
 	ALBEDO = col;

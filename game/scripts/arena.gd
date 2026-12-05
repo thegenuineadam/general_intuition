@@ -10,6 +10,7 @@ signal potion_drunk(drinker: Node3D)
 
 const Look = preload("res://scripts/look.gd")
 const Player = preload("res://scripts/player.gd")
+const Backdrop = preload("res://scripts/backdrop.gd")
 
 const RADIUS := 22.0
 const STONE := Color(0.6, 0.57, 0.53)
@@ -33,6 +34,8 @@ var _time := 0.0
 func _ready() -> void:
 	add_child(Look.environment())
 	_build()
+	_dress()
+	add_child(Backdrop.build(Vector2(-30, -30), Vector2(30, 30), 0.0))
 
 
 # ------------------------------------------------------------- building ----
@@ -139,11 +142,7 @@ func _build() -> void:
 	bowl.radius = 2.6
 	bowl.height = 0.8
 	_solid(Vector3(0, 0.4, 0), bowl, _cylinder(2.6, 2.8, 0.8), DARK_STONE)
-	var water := StandardMaterial3D.new()
-	water.albedo_color = Color(0.55, 0.65, 0.7)
-	water.roughness = 0.05
-	water.metallic = 0.3
-	_mesh(_cylinder(2.3, 2.3, 0.05), water, Vector3(0, 0.82, 0))
+	_mesh(_cylinder(2.3, 2.3, 0.05), Look.water(0.9, 0.04), Vector3(0, 0.82, 0))
 	_mesh(_cylinder(0.3, 0.4, 2.2), _surface(STONE), Vector3(0, 1.5, 0))
 
 	# Four green potions near the wall, between the pillars.
@@ -178,6 +177,33 @@ func make_markers(count: int) -> void:
 func mark(i: int, target: Node3D) -> void:
 	_marker_targets[i] = target
 	_markers[i].visible = target != null
+
+
+## Wall torches, hanging banners in muted colours and warm candles round the
+## fountain. Looks only: no collision.
+func _dress() -> void:
+	for i in 12:
+		var angle := TAU * (i + 0.5) / 12.0
+		var torch := Look.torch(1.6, 9.0)
+		torch.position = Vector3(cos(angle), 0, sin(angle)) * (RADIUS - 0.35) + Vector3(0, 2.4, 0)
+		torch.rotation.y = atan2(-cos(angle), -sin(angle))   # +Z of the torch points to the middle
+		add_child(torch)
+	var banner_colors := [Color(0.42, 0.25, 0.22), Color(0.3, 0.33, 0.34), Color(0.45, 0.38, 0.25), Color(0.33, 0.27, 0.3)]
+	for i in 12:
+		var angle := TAU * i / 12.0
+		var banner := MeshInstance3D.new()
+		var cloth := BoxMesh.new()
+		cloth.size = Vector3(0.05, 2.4, 1.2)
+		banner.mesh = cloth
+		banner.material_override = _mat(banner_colors[i % banner_colors.size()])
+		banner.position = Vector3(cos(angle), 0, sin(angle)) * (RADIUS - 0.2) + Vector3(0, 1.9, 0)
+		banner.rotation.y = -angle
+		add_child(banner)
+	for i in 4:
+		var angle := TAU * i / 4.0
+		var candle := Look.candle()
+		candle.position = Vector3(cos(angle), 0, sin(angle)) * 2.9 + Vector3(0, 0.8, 0)
+		add_child(candle)
 
 
 # ---------------------------------------------------------------- spells ----

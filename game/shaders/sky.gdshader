@@ -46,6 +46,12 @@ void sky() {
 		vec3 cloud = mix(shadow_col, lit_col, lit);
 		float fade = smoothstep(0.0, 0.12, d.y);     // thin out toward the horizon
 		col = mix(col, cloud, cover * fade * 0.92);
+		// A second, higher and thinner layer of streaky clouds, rimmed with warm light.
+		vec2 uv2 = d.xz / (d.y + 0.25) * 0.9 + TIME * cloud_speed * 0.6 * vec2(1.0, -0.2);
+		float c2 = fbm(vec2(uv2.x * 0.7, uv2.y * 2.2));
+		float thin = smoothstep(0.5, 0.8, c2) * 0.45 * smoothstep(0.05, 0.3, d.y);
+		vec3 rim = mix(vec3(0.85, 0.78, 0.8), vec3(1.0, 0.8, 0.55), pow(toward_sun, 3.0));
+		col = mix(col, rim, thin);
 	}
 
 	if (d.y < 0.0) {

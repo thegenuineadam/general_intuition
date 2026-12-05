@@ -104,6 +104,8 @@ func _ready() -> void:
 	_build_courtyard()
 	_build_passage_and_troll_hall()
 	_build_pitch()
+	# Real 3D grass blades that sway in the wind, over the whole pitch (no collision).
+	add_child(Look.grass_field(Vector2(10, -4), Vector2(170, 110), 0.0))
 	_build_table_hall()
 	_finish_crenels()
 	_marker = _mesh(_cone(0.45, 0.9), _mat(Color(1, 1, 1), 2.5), Vector3.ZERO)

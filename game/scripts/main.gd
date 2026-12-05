@@ -56,7 +56,7 @@ const KEY_BOXES := [
 const FORM_HINTS := [
 	"WITCH  -  run, jump, click casts a spell",
 	"BROOM  -  fly: Space up, Shift down",
-	"CAT  -  small, quick, fits under tables",
+	"CAT  -  small and quick, climbs walls",
 ]
 
 var world: Node3D

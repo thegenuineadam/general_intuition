@@ -10,9 +10,10 @@ extends Node3D
 ##   4. red broom, then six blue rings that turn right, climb around a tower,
 ##      dive under a stone bridge, turn left and climb again
 ##   5. purple platform (the witch's curse: hero becomes a cat)
-##   6. brown arched door in the pitch's east wall -> table hall: crawl under the
-##      tables, cross a trench on a beam, CLIMB the wooden wall to the green potion
-##   7. the ledge above: yellow portal
+##   6. brown arched door in the pitch's east wall -> great hall: CLIMB the brown
+##      wall to a hole, tunnel through the thick wall, jump a gap to a blue
+##      lantern, CLIMB the wooden wall to the green potion
+##   7. the ledge above: ramp up to a red lantern, then the yellow portal
 ##
 ## Colour rules, from GI's PROMPTS.md: everything GI is told to find has its
 ## own plain colour (yellow, green, red, blue, purple), the rest of the world
@@ -52,10 +53,16 @@ const RING_POINTS := [
 const RING_RADIUS := 3.2
 const BROOM_SPOT := Vector3(38, 0, 25)
 const POTION_SPOT := Vector3(227, 5.5, 22)
+const HOLE_WALL_X := 190.0          # the thick wall with the hole: x 190 to 193
+const HOLE_BOTTOM := 2.8            # height of the hole's floor
+const GAP_X0 := 204.0               # the gap in room 2's floor
+const GAP_X1 := 208.0
+const LANTERN_GAP_X := 215.0
+const LANTERN_TOP := Vector3(237.0, 8.5, 26.8)
 
 var arch: Node3D
 var troll: Node3D
-var troll_hp := 3
+var troll_hp := 1
 var broom_item: Node3D
 var rings: Array[Node3D] = []
 var platform: Node3D
@@ -63,6 +70,11 @@ var witch: Node3D
 var potion: Node3D
 var portal: Node3D
 var hall_door: Node3D
+var hole: Node3D
+var lantern_gap: Node3D
+var lantern_top: Node3D
+var _lanterns: Array[Node3D] = []
+var _wall_paint: Node3D
 
 var _troll_body_mat: StandardMaterial3D
 var _troll_flash := 0.0
@@ -236,26 +248,19 @@ func _wall_with_door(a: Vector2, b: Vector2, y0: float, h: float, gap_at: float,
 	_block(centre, lintel_size, color)
 
 
-## A portcullis: iron bars in a doorway. It slides up into the wall above the
-## door when open, and drops to the floor when closed. Returns nothing: use
-## open_gate(name) and close_gate(name).
+## A sliding wall block in a doorway. It slides up into the wall above the
+## door when open, and drops to the floor when closed. When closed it looks
+## exactly like the plain stone wall around it (no bars, no door shape), so
+## nothing looks like a way through. Use open_gate(name) and close_gate(name).
 func _gate(gate_name: String, centre: Vector3, along_x: bool, width: float, height: float, start_closed: bool) -> void:
-	var size := Vector3(width, height, 0.4) if along_x else Vector3(0.4, height, width)
+	var size := Vector3(width, height, 1.0) if along_x else Vector3(1.0, height, width)
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
 	shape.shape = box
 	body.add_child(shape)
-	var bar_mat := _mat(Color(0.3, 0.3, 0.32))
-	var count := int(width / 0.9)
-	for i in count + 1:
-		var t := -width / 2.0 + width * float(i) / float(count)
-		var bar := Vector3(0.22, height, 0.22)
-		_mesh(_box_mesh(bar), bar_mat, Vector3(t, 0, 0) if along_x else Vector3(0, 0, t), body)
-	for k in [-0.3, 0.3]:   # two cross bars
-		var cross := Vector3(width, 0.18, 0.26) if along_x else Vector3(0.26, 0.18, width)
-		_mesh(_box_mesh(cross), bar_mat, Vector3(0, k * height, 0), body)
+	_mesh(_box_mesh(size), _surface(DARK_STONE), Vector3.ZERO, body)
 	var closed_y := centre.y + height / 2.0
 	var open_y := closed_y + height + 0.2
 	body.position = Vector3(centre.x, closed_y if start_closed else open_y, centre.z)
@@ -402,38 +407,6 @@ func _candle(pos: Vector3, with_light: bool) -> void:
 	_candles.append(holder)
 
 
-## A dull hanging banner on a wall. yaw turns it to face into the room.
-func _banner(pos: Vector3, yaw_degrees: float, color: Color) -> void:
-	var holder := Node3D.new()
-	holder.position = pos
-	holder.rotation_degrees.y = yaw_degrees
-	add_child(holder)
-	_mesh(_box_mesh(Vector3(1.3, 3.2, 0.06)), _mat(color), Vector3.ZERO, holder)
-	_mesh(_box_mesh(Vector3(1.5, 0.12, 0.12)), _mat(IRON), Vector3(0, 1.65, 0), holder)
-	_mesh(_box_mesh(Vector3(1.0, 0.1, 0.07)), _mat(color.darkened(0.35)), Vector3(0, -1.2, 0.01), holder)
-
-
-## An arched wooden door flat on a wall (decoration; it does not open).
-## yaw turns its front toward the room: 0 faces +z, 90 faces +x, 180 faces -z, -90 faces -x.
-func _arched_door(pos: Vector3, yaw_degrees: float) -> void:
-	var holder := Node3D.new()
-	holder.position = pos
-	holder.rotation_degrees.y = yaw_degrees
-	add_child(holder)
-	var wood := Look.planks(HALL_WOOD)
-	_mesh(_box_mesh(Vector3(2.6, 3.0, 0.12)), wood, Vector3(0, 1.5, 0), holder)
-	var top := _mesh(_cylinder(1.3, 0.12), wood, Vector3(0, 3.0, 0), holder)
-	top.rotation_degrees.x = 90
-	for i in 9:   # the stone arch round the top
-		var ang := PI * float(i) / 8.0
-		var piece := _mesh(_box_mesh(Vector3(0.45, 0.5, 0.3)), _surface(STONE),
-				Vector3(cos(ang) * 1.5, 3.0 + sin(ang) * 1.5, 0.02), holder)
-		piece.rotation.z = ang - PI / 2.0
-	for y in [0.7, 2.3]:
-		_mesh(_box_mesh(Vector3(2.6, 0.14, 0.16)), _mat(IRON), Vector3(0, y, 0.04), holder)
-	_mesh(_sphere(0.09), _mat(IRON), Vector3(0.8, 1.4, 0.12), holder)
-
-
 # --------------------------------------------------------------- level ----
 
 ## 1. Courtyard: x -10 to 10, z -24 to 14. You start at the south end facing
@@ -457,17 +430,11 @@ func _build_courtyard() -> void:
 	_mesh(_box_mesh(Vector3(5.25, 0.45, 1.2)), gold, Vector3(0, 4.5, 0), arch)
 	_light(Vector3(0, 2.5, -1.5), YELLOW, 1.5, 8.0, arch)
 	_gate("door", Vector3(10, 0, -14), false, 5.5, 4.6, false)
-	# Torches, banners and a decorative arched door, all away from the yellow door.
+	# Torches, away from the yellow door.
 	for z in [8.0, -4.0, -20.0]:
 		_torch(Vector3(-9.4, 2.6, z), Vector3(1, 0, 0))
 	_torch(Vector3(9.4, 2.6, 7.0), Vector3(-1, 0, 0))
 	_torch(Vector3(0, 2.6, 13.4), Vector3(0, 0, -1))
-	_arched_door(Vector3(-9.45, 0, -10), 90)
-	_banner(Vector3(-9.4, 4.2, 2), 90, Color(0.3, 0.2, 0.22))
-	_banner(Vector3(-9.4, 4.2, -16), 90, Color(0.22, 0.27, 0.3))
-	_banner(Vector3(9.4, 4.2, 2), -90, Color(0.22, 0.27, 0.3))
-	_banner(Vector3(-4, 4.2, -23.4), 0, Color(0.3, 0.2, 0.22))
-	_banner(Vector3(4, 4.2, -23.4), 0, Color(0.3, 0.2, 0.22))
 
 
 ## 2 and 3. A passage that climbs east (x 10 to 26, floor 0 to 3 m), then the
@@ -500,9 +467,6 @@ func _build_passage_and_troll_hall() -> void:
 	_torch(Vector3(49.4, 5.6, -8), Vector3(-1, 0, 0))
 	_torch(Vector3(33, 5.6, -23.4), Vector3(0, 0, 1))
 	_torch(Vector3(44, 5.6, -23.4), Vector3(0, 0, 1))
-	_banner(Vector3(38, 7, -23.4), 0, Color(0.27, 0.22, 0.3))
-	_banner(Vector3(49.4, 7, -14), -90, Color(0.3, 0.2, 0.22))
-	_arched_door(Vector3(30, 3, -23.45), 0)
 	# The troll paces across the hall (north-south).
 	troll = AnimatableBody3D.new()
 	troll.position = Vector3(40, 3, -14)
@@ -565,9 +529,6 @@ func _build_pitch() -> void:
 		_torch(Vector3(10.6, 3.2, z), Vector3(1, 0, 0))
 	for z in [-0.0, 45.0, 70.0, 100.0]:
 		_torch(Vector3(169.4, 3.2, z), Vector3(-1, 0, 0))
-	_banner(Vector3(60, 4.5, -3.4), 0, Color(0.3, 0.2, 0.22))
-	_banner(Vector3(100, 4.5, 109.4), 180, Color(0.22, 0.27, 0.3))
-	_arched_door(Vector3(10.45, 0, 40), 90)
 
 	# The red broom on a stone stand, at the bottom of the ramp.
 	_block(BROOM_SPOT + Vector3(0, 0.5, 0), Vector3(1.4, 1, 1.4), STONE)
@@ -632,51 +593,82 @@ func _build_pitch() -> void:
 		_mesh(_box_mesh(Vector3(1.2, 4.6, 0.5)), Look.planks(HALL_WOOD), Vector3(0, 2.3, z), hall_door)
 
 
-## 6 and 7. The great hall: x 170 to 240, z 15 to 29. Long tables the cat crawls
-## under, a trench with a beam, a wooden wall to climb, and the ledge above
-## it with the green potion and the yellow portal.
+## 6 to 9. The great hall: x 170 to 240, z 15 to 29. The cat climbs the brown
+## wall to a hole (with a short tunnel through the thick wall), drops into the
+## second room, jumps a gap to a blue lantern, then climbs the wooden wall to the
+## green potion on the ledge. On the ledge the witch walks up a ramp to a red
+## lantern, then the yellow portal.
 func _build_table_hall() -> void:
-	_slab(Vector3(170, -1, 15), Vector3(211.5, 0, 29), HALL_WOOD)
-	_slab(Vector3(211.5, -2.0, 15), Vector3(216.5, -0.9, 29), DARK_STONE)     # the trench floor
-	_slab(Vector3(216.5, -1, 15), Vector3(240, 0, 29), HALL_WOOD)
+	var h0 := HOLE_BOTTOM
+	# Room 1 floor (x 170 to 190), room 2 floor in two pieces round the gap.
+	_slab(Vector3(170, -1, 15), Vector3(190, 0, 29), HALL_WOOD)
+	_slab(Vector3(193, -1, 15), Vector3(GAP_X0, 0, 29), HALL_WOOD)
+	_slab(Vector3(GAP_X1, -1, 15), Vector3(240, 0, 29), HALL_WOOD)
 	_wall(Vector2(170, 15), Vector2(240, 15), 0, 12)
 	_wall(Vector2(170, 29), Vector2(240, 29), 0, 12)
 	_wall(Vector2(240, 15), Vector2(240, 29), 0, 12)
-	# The beam across the trench, 1.2 m wide.
-	_block(Vector3(214, -0.15, 22), Vector3(5.6, 0.3, 1.2), HALL_WOOD)
-	# Tables: the wall above each is solid from 0.9 m up, so only a cat fits under.
-	for x in [182.0, 194.0, 204.0]:
-		_block(Vector3(x, 3.45, 22), Vector3(1, 5.1, 14), STONE)
-		_mesh(_box_mesh(Vector3(2.4, 0.1, 13)), _mat(WOOD), Vector3(x, 0.85, 22))
-		for z in [16.0, 22.0, 28.0]:
-			for dx in [-1.0, 1.0]:
-				_mesh(_cylinder(0.06, 0.8), _mat(WOOD), Vector3(x + dx, 0.4, z))
-		for z in [17.5, 20.0, 24.0, 26.5]:
-			_mesh(_cylinder(0.05, 0.25), _mat(Color(0.9, 0.88, 0.8)), Vector3(x + 1.0, 1.0, z))
-	# The climbing wall: a solid block 5.5 m tall, dressed with a wooden trellis.
+	# The thick wall (x 190 to 193): stone either side, the climbable brown part
+	# in the middle up to the hole's floor, then the hole itself.
+	var x0 := HOLE_WALL_X
+	var x1 := HOLE_WALL_X + 3.0
+	_slab(Vector3(x0, 0, 15), Vector3(x1, 12, 20.8), HALL_STONE)
+	_slab(Vector3(x0, 0, 23.2), Vector3(x1, 12, 29), HALL_STONE)
+	_slab(Vector3(x0, h0, 20.8), Vector3(x1, 12, 21.3), HALL_STONE)
+	_slab(Vector3(x0, h0, 22.7), Vector3(x1, 12, 23.2), HALL_STONE)
+	_slab(Vector3(x0, h0 + 1.1, 21.3), Vector3(x1, 12, 22.7), HALL_STONE)
+	var climb_wall := _slab(Vector3(x0, 0, 20.8), Vector3(x1, h0, 23.2), HALL_WOOD)
+	climb_wall.add_to_group("climbable")
+	for y in [0.5, 1.2, 1.9, 2.6]:   # wooden trellis bars on the face
+		_mesh(_box_mesh(Vector3(0.14, 0.14, 2.3)), _surface(TRELLIS), Vector3(x0 - 0.05, y, 22))
+	# The hole's warm outline (orange, not a target colour) and a dim glow inside.
+	var rim := _mat(Color(1.0, 0.55, 0.2), 1.6)
+	var fx := x0 - 0.06
+	_mesh(_box_mesh(Vector3(0.12, 0.12, 1.6)), rim, Vector3(fx, h0 - 0.06, 22))
+	_mesh(_box_mesh(Vector3(0.12, 0.12, 1.6)), rim, Vector3(fx, h0 + 1.16, 22))
+	_mesh(_box_mesh(Vector3(0.12, 1.28, 0.12)), rim, Vector3(fx, h0 + 0.55, 21.24))
+	_mesh(_box_mesh(Vector3(0.12, 1.28, 0.12)), rim, Vector3(fx, h0 + 0.55, 22.76))
+	_light(Vector3(x0 + 1.5, h0 + 0.6, 22), Color(1.0, 0.6, 0.3), 1.0, 5.0)
+	_light(Vector3(x0 - 1.5, h0 + 0.8, 22), Color(1.0, 0.6, 0.3), 1.2, 6.0)
+	# Where the white marker floats: the middle of the hole.
+	hole = Node3D.new()
+	hole.position = Vector3(x0, h0 + 0.55, 22)
+	add_child(hole)
+	# Painted arrows climbing the wall face toward the hole.
+	_wall_paint = Node3D.new()
+	add_child(_wall_paint)
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.albedo_color = Color(PAINT.r, PAINT.g, PAINT.b, 0.9)
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for y in [0.9, 2.0]:
+		var arrow := _mesh(_arrow_mesh(1.0, 0.9), paint, Vector3(x0 - 0.1, y, 22), _wall_paint)
+		arrow.basis = Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0))
+		arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wall_paint.visible = false
+	# Room 1 and 2 candles and torches (warm light, no colours).
+	for x in [176.0, 184.0, 199.0, 208.0, 218.0]:
+		_torch(Vector3(x, 3.4, 15.6), Vector3(0, 0, 1))
+		_torch(Vector3(x, 3.4, 28.4), Vector3(0, 0, -1))
+	for x in [176.0, 184.0, 200.0, 212.0]:
+		for k in 4:
+			_candle(Vector3(x + randf_range(-1.5, 1.5), randf_range(3.2, 5.2), randf_range(16.5, 27.5)), k == 0)
+	# The blue lantern across the gap.
+	lantern_gap = _lantern(Vector3(LANTERN_GAP_X, 0, 22))
+	# The wooden wall to the ledge: a solid block 5.5 m tall with a trellis.
 	var climb := _slab(Vector3(224, 0, 15.5), Vector3(240, 5.5, 28.5), HALL_WOOD)
 	climb.add_to_group("climbable")
 	for y in [0.6, 1.8, 3.0, 4.2, 5.2]:
 		_mesh(_box_mesh(Vector3(0.3, 0.18, 12.6)), _surface(TRELLIS), Vector3(223.85, y, 22))
 	for z in [16.5, 18.5, 20.5, 22.5, 24.5, 26.5, 28.0]:
 		_mesh(_box_mesh(Vector3(0.22, 5.4, 0.18)), _surface(TRELLIS), Vector3(223.9, 2.7, z))
-	# The low parapet on the ledge's edge, hidden until the potion is drunk.
 	_ledge_parapet = _mesh(_box_mesh(Vector3(1, 1.4, 13)), _surface(STONE), Vector3(224.5, 5.5, 22))
 	_ledge_parapet.scale = Vector3(1, 0.01, 1)
-	# Warm hall light, torches, banners, and the floating candles.
-	for x in [176.0, 190.0, 200.0, 210.0, 220.0]:
-		_torch(Vector3(x, 3.4, 15.6), Vector3(0, 0, 1))
-		_torch(Vector3(x, 3.4, 28.4), Vector3(0, 0, -1))
-	for x in [186.0, 198.0]:
-		_banner(Vector3(x, 8.6, 15.6), 0, Color(0.3, 0.2, 0.22))
-		_banner(Vector3(x, 8.6, 28.4), 180, Color(0.22, 0.27, 0.3))
-	_arched_door(Vector3(188, 0, 15.55), 0)
-	for x in [175.0, 188.0, 199.0, 208.0]:
-		for k in 5:
-			_candle(Vector3(x + randf_range(-1.5, 1.5), randf_range(3.2, 5.2), randf_range(16.5, 27.5)), k == 0)
-	for x in [214.0, 219.0, 222.0]:
-		_candle(Vector3(x, randf_range(3.5, 5.0), 17.0 + (x - 214.0)), false)
 	_light(Vector3(228, 10, 22), Color(1, 0.8, 0.6), 1.0, 14.0)
+	# The ramp up to the terrace on the ledge, and the red lantern on it.
+	_ramp(Vector3(228.5, 5.5, 26.8), Vector3(234.0, 8.5, 26.8), 3.5, STONE)
+	_slab(Vector3(234, 5.5, 25), Vector3(240, 8.5, 28.5), STONE)
+	lantern_top = _lantern(Vector3(LANTERN_TOP.x, 8.5, LANTERN_TOP.z))
 
 	# The green potion on the ledge. It is visible from below.
 	potion = Node3D.new()
@@ -701,6 +693,47 @@ func _build_table_hall() -> void:
 	var disc := _mesh(_cylinder(2.3, 0.05), glow, Vector3.ZERO, portal)
 	disc.rotation_degrees.x = 90
 	_light(Vector3(0, 0, 1.0), YELLOW, 2.0, 9.0, portal)
+
+
+## A lantern on a short post. It is grey until it is the current target, then
+## it lights up in the colour given to light_lantern.
+func _lantern(pos: Vector3) -> Node3D:
+	var holder := Node3D.new()
+	holder.position = pos
+	add_child(holder)
+	_mesh(_cylinder(0.12, 1.1), _mat(IRON), Vector3(0, 0.55, 0), holder)
+	var glass := _mat(DIM)
+	_mesh(_box_mesh(Vector3(0.7, 0.9, 0.7)), glass, Vector3(0, 1.55, 0), holder)
+	holder.set_meta("glass", glass)
+	_lanterns.append(holder)
+	return holder
+
+
+## Light one lantern in a colour and grey the other (null greys them all).
+func light_lantern(which: Node3D, color: Color) -> void:
+	for l in _lanterns:
+		var glass: StandardMaterial3D = l.get_meta("glass")
+		var lit: bool = l == which
+		glass.albedo_color = color if lit else DIM
+		glass.emission_enabled = lit
+		glass.emission = color
+		glass.emission_energy_multiplier = 1.8
+
+
+## Show or hide the painted arrows up the climbing wall.
+func show_wall_arrows(on: bool) -> void:
+	_wall_paint.visible = on
+
+
+## Hide the yellow door's frame once the hero is through (it becomes plain wall).
+func hide_yellow_door() -> void:
+	arch.visible = false
+
+
+## Hide the brown door's wooden arch once the hero is through.
+func hide_brown_door() -> void:
+	for child in hall_door.get_children():
+		child.visible = false
 
 
 # ------------------------------------------------------------- guides ----
@@ -868,6 +901,17 @@ func on_platform(point: Vector3) -> bool:
 ## The cat has gone through the brown door and is inside the hall.
 func in_hall(point: Vector3) -> bool:
 	return point.x > 172.5 and absf(point.z - 22.0) < 7.0
+
+
+## The cat has come out of the tunnel into room 2.
+func through_hole(point: Vector3) -> bool:
+	return point.x > HOLE_WALL_X + 3.4 and point.x < 203.0
+
+
+## The hero is next to a lantern (within 1.8 m sideways, close in height).
+func at_lantern(point: Vector3, lantern: Node3D) -> bool:
+	var d := Vector2(point.x - lantern.global_position.x, point.z - lantern.global_position.z).length()
+	return d < 1.8 and absf(point.y - lantern.global_position.y) < 1.5
 
 
 ## The cat is on the ledge, next to the potion.

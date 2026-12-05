@@ -26,6 +26,7 @@ signal troll_died
 
 const Look = preload("res://scripts/look.gd")
 const Backdrop = preload("res://scripts/backdrop.gd")
+const Player = preload("res://scripts/player.gd")     # for the broom model and its axis
 
 const STONE := Color(0.56, 0.54, 0.51)
 const DARK_STONE := Color(0.36, 0.34, 0.33)
@@ -537,10 +538,16 @@ func _build_pitch() -> void:
 	broom_item = Node3D.new()
 	broom_item.position = BROOM_SPOT + Vector3(0, 1.6, 0)
 	add_child(broom_item)
-	var stick := _mesh(_cylinder(0.08, 2.4), _mat(RED, 1.5), Vector3.ZERO, broom_item)
-	stick.rotation_degrees.z = 90
-	var bristles := _mesh(_cone(0.35, 0.8), _mat(RED, 1.0), Vector3(1.45, 0, 0), broom_item)
-	bristles.rotation_degrees.z = 90
+	# The Enchanted Broomstick model, laid flat along x and glowing all red:
+	# GI is told to find the RED broom, so the colour matters more than the texture.
+	var along := Player.BROOM_AXIS.normalized()
+	var from := Basis(along, Vector3.BACK.cross(along), Vector3.BACK)
+	var model: Node3D = Player.BROOM_MODEL.instantiate()
+	model.basis = (Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK) * from.inverse()).scaled_local(Vector3.ONE * 2.1)
+	model.position = -(model.basis * Vector3(-0.062, -0.145, -0.001))    # the model's centre
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = _mat(RED, 1.3)
+	broom_item.add_child(model)
 	_light(Vector3(0, 0.5, 0), RED, 1.2, 6.0, broom_item)
 
 	# The rings. Each faces the way you fly in from the one before. Only the

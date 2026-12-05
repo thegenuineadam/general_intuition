@@ -32,6 +32,10 @@ const SHADOW_SHADER := preload("res://shaders/contact_shadow.gdshader")
 const HeroRig = preload("res://scripts/hero_rig.gd")
 const CHARACTER := preload("res://models/character.glb")
 const CHARACTER_SCALE := 0.95     # the model is 2.04 m with its hat
+const BROOM_MODEL := preload("res://models/broom.glb")
+const BROOM_SCALE := 2.5          # the model is 1.13 m from bristles to tip
+const BROOM_AXIS := Vector3(0.5676, 0.8233, 0.0032)   # bristles to tip, in the model
+const BROOM_SEAT := Vector3(-0.062, -0.145, -0.001) + BROOM_AXIS * 0.2   # in the model, just ahead of the binding
 
 enum Form { WIZARD, BROOM, CAT, FROG, SHEEP }
 const FORM_NAMES := ["WITCH", "BROOM", "CAT", "FROG", "SHEEP"]
@@ -763,17 +767,23 @@ func _make_character(seated: bool) -> Node3D:
 ## The broom under the seated witch: curved handle, bound dark twigs, sparkle trail.
 func _add_broom(root: Node3D, rig: Dictionary) -> void:
 	var broom := _joint(root, Vector3(0, 0.5, 0))
-	_part(broom, _cylinder(0.04, 0.045, 2.0), WOOD, Vector3(0, 0, 0.1), Vector3(90, 0, 0))
-	_part(broom, _cylinder(0.034, 0.04, 0.5), WOOD, Vector3(0, 0.07, -1.18), Vector3(105, 0, 0))
-	_part(broom, _sphere(0.05), WOOD, Vector3(0, 0.15, -1.4))
-	# Bristles: a bound bundle of dark twigs that fans out.
-	_part(broom, _cylinder(0.05, 0.22, 0.8), STRAW, Vector3(0, 0, 1.45), Vector3(-90, 0, 0))
-	_part(broom, _cylinder(0.04, 0.17, 0.7), STRAW.lightened(0.08), Vector3(0, -0.02, 1.5), Vector3(-90, 0, 0))
-	for z in [1.08, 1.17]:
-		_part(broom, _torus(0.045, 0.085), Color(0.3, 0.2, 0.12), Vector3(0, 0, z), Vector3(90, 0, 0))
+	# The Enchanted Broomstick model stands on its bristles, its handle leaning
+	# along BROOM_AXIS (measured from the mesh), bending in its own XY plane.
+	# Lay it flat: handle tip forward (-z), bend upright, bristles behind.
+	var along := BROOM_AXIS.normalized()
+	var bend_normal := Vector3.BACK
+	var side := bend_normal.cross(along)
+	var from := Basis(along, side, bend_normal)                    # model frame
+	var to := Basis(Vector3.FORWARD, Vector3.UP, Vector3.RIGHT)    # where each axis goes
+	var model: Node3D = BROOM_MODEL.instantiate()
+	model.basis = (to * from.inverse()).scaled_local(Vector3.ONE * BROOM_SCALE)
+	# Put the seat (just ahead of the bristles' binding) under the rider.
+	model.position = -(model.basis * BROOM_SEAT)
+	broom.add_child(model)
+	broom.rotation_degrees.x = -5.0    # the handle's tip curves up: level it out
 	# A faint sparkle trail behind the bristles.
 	var sparks := Look.sparkles(SPARK, 24, 0.7)
-	sparks.position = Vector3(0, 0, 1.8)
+	sparks.position = Vector3(0, 0, 1.3)
 	sparks.emitting = false
 	sparks.scale_amount_min = 0.3
 	sparks.scale_amount_max = 0.7

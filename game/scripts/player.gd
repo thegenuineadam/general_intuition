@@ -3,33 +3,43 @@ extends CharacterBody3D
 ##   WIZARD - runs on the ground, jumps, casts a spell with the left click
 ##   BROOM  - flies: W/S forward and back, A/D sideways, Space up, Shift down
 ##   CAT    - small and quick, fits under the tables, cannot cast
+##   FROG   - slow, but jumps very high (a curse in the duel)
+##   SHEEP  - slow and woolly (a curse in the duel)
 ## The mouse turns the hero left and right, and tilts the camera a little.
 ## Keys mean screen directions (no tank controls): GI's PROMPTS.md found
 ## that works far better.
 
-signal cast_spell(origin: Vector3, direction: Vector3)
+signal cast_spell(origin: Vector3, direction: Vector3, caster: Node3D)
 
-enum Form { WIZARD, BROOM, CAT }
-const FORM_NAMES := ["WIZARD", "BROOM", "CAT"]
+const Look = preload("res://scripts/look.gd")
+const SHADOW_SHADER := preload("res://shaders/contact_shadow.gdshader")
+
+enum Form { WIZARD, BROOM, CAT, FROG, SHEEP }
+const FORM_NAMES := ["WIZARD", "BROOM", "CAT", "FROG", "SHEEP"]
+const ANIMALS := [Form.CAT, Form.FROG, Form.SHEEP]
 
 const GRAVITY := 24.0
 const TURN_PER_PIXEL := 0.0025
 const TILT_PER_PIXEL := 0.0015
 
-# One value per form, in the order WIZARD, BROOM, CAT.
-const RADIUS := [0.4, 0.5, 0.25]
-const HEIGHT := [1.8, 1.4, 0.5]
-const EYE := [2.7, 2.7, 0.7]        # the point the camera looks at, above the head, so the hero sits low on screen and never hides the target
-const ARM := [4.5, 6.0, 2.8]        # how far behind the camera sits
-const SPEED := [7.5, 15.0, 9.5]
-const JUMP := [8.5, 0.0, 7.5]
+# One value per form, in the order WIZARD, BROOM, CAT, FROG, SHEEP.
+const RADIUS := [0.4, 0.5, 0.25, 0.3, 0.4]
+const HEIGHT := [1.8, 1.4, 0.5, 0.6, 0.9]
+const EYE := [2.7, 2.7, 0.7, 1.0, 1.5]   # the point the camera looks at, above the head, so the hero sits low on screen and never hides the target
+const ARM := [4.5, 6.0, 2.8, 3.0, 3.5]   # how far behind the camera sits
+const SPEED := [7.5, 15.0, 9.5, 5.0, 6.0]
+const JUMP := [8.5, 0.0, 7.5, 12.0, 6.0]
 
 const NAVY := Color(0.12, 0.12, 0.2)
 const SKIN := Color(0.95, 0.8, 0.68)
 const WOOD := Color(0.4, 0.26, 0.14)
 const STRAW := Color(0.7, 0.58, 0.38)
 const FUR := Color(0.16, 0.16, 0.18)
+const FROG_SKIN := Color(0.42, 0.4, 0.22)   # dull olive: GI may be told to find a GREEN potion
+const WOOL := Color(0.95, 0.94, 0.9)
 
+var robe_color := NAVY         # set before adding the hero to the scene
+var own_camera := true         # false when another viewport films this hero
 var form: int = Form.WIZARD
 var is_down: Callable          # set by main: asks "is this key held?" by GI key name
 var assist_alt := NAN          # broom only: the height the flight assist drifts to
@@ -43,6 +53,7 @@ var _pivot: Node3D
 var _arm: SpringArm3D
 var _models: Array[Node3D] = []
 var _bob := 0.0
+var _blob: MeshInstance3D
 
 
 func _ready() -> void:
@@ -58,12 +69,29 @@ func _ready() -> void:
 	_pivot.add_child(_arm)
 	camera = Camera3D.new()
 	camera.fov = 72
-	camera.current = true
+	camera.current = own_camera
 	_arm.add_child(camera)
-	_models = [_make_wizard(), _make_broom(), _make_cat()]
+	_models = [_make_wizard(), _make_broom(), _make_cat(), _make_frog(), _make_sheep()]
 	for model in _models:
 		add_child(model)
+	# A soft shadow blob under the feet, so the hero looks planted on the ground.
+	_blob = MeshInstance3D.new()
+	var blob := _blob
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.6, 1.6)
+	blob.mesh = quad
+	blob.rotation_degrees.x = -90
+	blob.position.y = 0.03
+	var shadow := ShaderMaterial.new()
+	shadow.shader = SHADOW_SHADER
+	blob.material_override = shadow
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(blob)
 	set_form(Form.WIZARD)
+
+
+func is_animal() -> bool:
+	return form in ANIMALS
 
 
 ## Switch body: changes the collision shape, the camera and the model.
@@ -78,6 +106,7 @@ func set_form(new_form: int) -> void:
 	_arm.spring_length = ARM[form]
 	for i in _models.size():
 		_models[i].visible = i == form
+	_blob.visible = form != Form.BROOM
 	if form == Form.BROOM:
 		position.y += 0.6
 	else:
@@ -98,7 +127,7 @@ func cast() -> void:
 		return
 	_cooldown = 0.35
 	var ahead := -global_transform.basis.z
-	cast_spell.emit(global_position + Vector3.UP * 1.3 + ahead * 0.7, ahead)
+	cast_spell.emit(global_position + Vector3.UP * 1.3 + ahead * 0.7, ahead, self)
 
 
 ## Move to a spot and stop, for respawns and for jumping to a step.
@@ -166,14 +195,7 @@ func _part(parent: Node3D, mesh: Mesh, color: Color, pos: Vector3,
 		rot := Vector3.ZERO, glow := 0.0) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	if glow > 0.0:
-		material.emission_enabled = true
-		material.emission = color
-		material.emission_energy_multiplier = glow
-	part.material_override = material
+	part.material_override = Look.vinyl(color, glow)
 	part.position = pos
 	part.rotation_degrees = rot
 	parent.add_child(part)
@@ -200,14 +222,14 @@ func _sphere(r: float) -> SphereMesh:
 ## colour with anything GI is told to find.
 func _make_wizard(lift := 0.0) -> Node3D:
 	var root := Node3D.new()
-	_part(root, _cylinder(0.22, 0.42, 1.25), NAVY, Vector3(0, 0.62 + lift, 0))
+	_part(root, _cylinder(0.22, 0.42, 1.25), robe_color, Vector3(0, 0.62 + lift, 0))
 	var scarf := TorusMesh.new()
 	scarf.inner_radius = 0.14
 	scarf.outer_radius = 0.27
 	_part(root, scarf, Color(0.92, 0.92, 0.92), Vector3(0, 1.25 + lift, 0))
 	_part(root, _sphere(0.2), SKIN, Vector3(0, 1.45 + lift, 0))
-	_part(root, _cylinder(0.42, 0.42, 0.03), NAVY, Vector3(0, 1.58 + lift, 0))
-	_part(root, _cylinder(0.0, 0.26, 0.6), NAVY, Vector3(0, 1.88 + lift, 0))
+	_part(root, _cylinder(0.42, 0.42, 0.03), robe_color, Vector3(0, 1.58 + lift, 0))
+	_part(root, _cylinder(0.0, 0.26, 0.6), robe_color, Vector3(0, 1.88 + lift, 0))
 	_part(root, _cylinder(0.015, 0.025, 0.45), WOOD, Vector3(0.38, 1.0 + lift, -0.28), Vector3(-60, 0, 0))
 	_part(root, _sphere(0.035), Color(0.9, 0.95, 1.0), Vector3(0.38, 1.2 + lift, -0.48), Vector3.ZERO, 3.0)
 	return root
@@ -237,4 +259,36 @@ func _make_cat() -> Node3D:
 	for x in [-0.09, 0.09]:
 		for z in [-0.22, 0.22]:
 			_part(root, _cylinder(0.035, 0.035, 0.22), FUR, Vector3(x, 0.11, z))
+	return root
+
+
+## A squat olive frog with big white eyes.
+func _make_frog() -> Node3D:
+	var root := Node3D.new()
+	var body := _sphere(0.32)
+	body.height = 0.4
+	_part(root, body, FROG_SKIN, Vector3(0, 0.22, 0))
+	_part(root, _sphere(0.11), Color(1, 1, 1), Vector3(-0.14, 0.42, -0.18))
+	_part(root, _sphere(0.11), Color(1, 1, 1), Vector3(0.14, 0.42, -0.18))
+	_part(root, _sphere(0.05), Color(0.05, 0.05, 0.05), Vector3(-0.14, 0.44, -0.28))
+	_part(root, _sphere(0.05), Color(0.05, 0.05, 0.05), Vector3(0.14, 0.44, -0.28))
+	for x in [-0.24, 0.24]:
+		var leg := _sphere(0.13)
+		leg.height = 0.14
+		_part(root, leg, FROG_SKIN, Vector3(x, 0.07, 0.12))
+	return root
+
+
+## A round woolly sheep with a dark face.
+func _make_sheep() -> Node3D:
+	var root := Node3D.new()
+	_part(root, _sphere(0.42), WOOL, Vector3(0, 0.55, 0))
+	for p in [Vector3(-0.2, 0.75, 0.1), Vector3(0.2, 0.75, -0.1), Vector3(0, 0.85, 0.15)]:
+		_part(root, _sphere(0.22), WOOL, p)
+	_part(root, _sphere(0.17), FUR, Vector3(0, 0.62, -0.45))
+	_part(root, _cylinder(0.02, 0.06, 0.15), FUR, Vector3(-0.15, 0.68, -0.45), Vector3(0, 0, 70))
+	_part(root, _cylinder(0.02, 0.06, 0.15), FUR, Vector3(0.15, 0.68, -0.45), Vector3(0, 0, -70))
+	for x in [-0.18, 0.18]:
+		for z in [-0.2, 0.2]:
+			_part(root, _cylinder(0.05, 0.05, 0.3), FUR, Vector3(x, 0.15, z))
 	return root

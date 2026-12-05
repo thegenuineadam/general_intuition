@@ -30,6 +30,38 @@ From the repository folder (one above this one):
 
 You can also open `game/project.godot` in Godot and press Play: the game finds a running bridge by itself.
 
+## Wizard Duel: several GI players at once
+
+```
+./game/play.sh --duel 2          # 2 to 4 wizards, one GI session each (ports 7777, 7778, ...)
+./game/play.sh --duel 4 --mock   # pretend GIs, offline
+```
+
+Each wizard (red, blue, yellow, purple) has its own camera, its own GI session and its own orders.
+A spell turns another wizard into a cat, frog or sheep for 12 seconds. A hit on an animal keeps it
+an animal 3 seconds longer. An animal is told to "Run to the green potion": drinking one turns it
+back. Each spell that lands scores a point; the duel lasts 3 minutes (`--seconds=` changes it).
+
+Orders, per wizard: "Shoot the blue wizard" while there is another wizard, "Shoot the white sheep"
+when every other wizard is an animal, "Run to the green potion" while cursed. Each target has a white
+marker that only its own wizard's camera can see.
+
+Not yet known: whether one GI key can run several sessions at once. If the second bridge fails,
+its log (printed by `play.sh`) says why.
+
+## The look
+
+Ideas taken from Peccy in Seattle (`PdebiePeccyTheGame` on code.amazon.com, by pdebie), rewritten
+for Godot, no code copied:
+
+- `shaders/sky.gdshader`: an evening sky with a haze band at the horizon, a glow around the sun and a
+  sun disc. The fog takes the horizon's colour, so far things melt into the sky.
+- `scripts/look.gd`: soft-touch vinyl for the characters (satin clear coat and a rim of light),
+  ambient occlusion, bloom, a warm low sun and a cool fill light.
+- `shaders/contact_shadow.gdshader`: a soft shadow blob under each character.
+
+The sky stays grey-lavender, not blue, because GI is told to find a blue ring.
+
 ## How it fits together
 
 ```

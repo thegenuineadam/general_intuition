@@ -1,39 +1,64 @@
 #!/bin/zsh
 # Start Wizard GI with General Intuition playing it.
 #
-#   ./game/play.sh            real GI (key, model and region from ../.env)
-#   ./game/play.sh --mock     the offline pretend GI, no key needed
-#   ./game/play.sh --me       just the game, you play it yourself
+#   ./game/play.sh                  the story level, real GI (key, model and region from ../.env)
+#   ./game/play.sh --mock           the story level, offline pretend GI, no key needed
+#   ./game/play.sh --me             the story level, you play it yourself
+#   ./game/play.sh --duel 2         a duel: 2 to 4 wizards, one GI session each
+#   ./game/play.sh --duel 2 --mock  a duel with pretend GIs
 #
-# It starts the bridge from this repository, waits until the session runs,
-# then opens the game. Closing the game ends the GI session.
+# It starts one bridge per GI player (ports 7777, 7778, ...), waits until every
+# session runs, then opens the game. Closing the game ends the GI sessions.
 
 set -u
 cd "$(dirname "$0")/.."                      # the repository root, where .env lives
 GODOT="${GODOT:-$HOME/Applications/Godot.app/Contents/MacOS/Godot}"
 MINUTES="${MINUTES:-10}"
-LOG="${TMPDIR:-/tmp}/wizard-gi-bridge.log"
+LOGS="${TMPDIR:-/tmp}"
 
-if [[ "${1:-}" == "--me" ]]; then
-  exec "$GODOT" --path game -- --no-gi
-fi
-
-if [[ "${1:-}" == "--mock" ]]; then
-  .venv/bin/python -m gi_harness.bridge --mock --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
-else
-  .venv/bin/python -m gi_harness.bridge --actions game/actions.json --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
-fi
-BRIDGE=$!
-trap 'kill $BRIDGE 2>/dev/null' EXIT
-
-# Wait (up to 30 s) for the bridge to say the session is running.
-for _ in {1..60}; do
-  grep -q "session running" "$LOG" 2>/dev/null && break
-  if ! kill -0 $BRIDGE 2>/dev/null; then
-    echo "The bridge stopped. Its log:"; cat "$LOG"; exit 1
-  fi
-  sleep 0.5
+MOCK=0
+DUEL=0
+PLAYERS=1
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --me) exec "$GODOT" --path game -- --no-gi ;;
+    --mock) MOCK=1 ;;
+    --duel) DUEL=1; PLAYERS="${2:-2}"; shift ;;
+    *) echo "Unknown option: $1"; exit 2 ;;
+  esac
+  shift
 done
-echo "GI session running. Bridge log: $LOG"
+if (( PLAYERS < 1 || PLAYERS > 4 )); then echo "A duel has 2 to 4 wizards."; exit 2; fi
 
-"$GODOT" --path game
+PIDS=()
+trap 'kill ${PIDS[@]} 2>/dev/null' EXIT
+for (( i = 0; i < PLAYERS; i++ )); do
+  LOG="$LOGS/wizard-gi-bridge-$i.log"
+  if (( MOCK )); then
+    .venv/bin/python -m gi_harness.bridge --mock --mock-port $((4433 + i)) --port $((7777 + i)) \
+      --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
+  else
+    .venv/bin/python -m gi_harness.bridge --actions game/actions.json --port $((7777 + i)) \
+      --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
+  fi
+  PIDS+=($!)
+done
+
+# Wait (up to 30 s) for every bridge to say its session is running.
+for (( i = 0; i < PLAYERS; i++ )); do
+  LOG="$LOGS/wizard-gi-bridge-$i.log"
+  for _ in {1..60}; do
+    grep -q "session running" "$LOG" 2>/dev/null && break
+    if ! kill -0 ${PIDS[$((i + 1))]} 2>/dev/null; then
+      echo "GI player $((i + 1))'s bridge stopped. Its log:"; cat "$LOG"; exit 1
+    fi
+    sleep 0.5
+  done
+  echo "GI player $((i + 1)) running. Log: $LOG"
+done
+
+if (( DUEL )); then
+  "$GODOT" --path game -- --duel --agents=$PLAYERS
+else
+  "$GODOT" --path game
+fi

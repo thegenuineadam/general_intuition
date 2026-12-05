@@ -77,6 +77,10 @@ var _options := {}
 
 func _ready() -> void:
 	_options = _read_options()
+	if _options.has("duel"):
+		# The duel is its own scene (several GI players at once).
+		get_tree().change_scene_to_file.call_deferred("res://duel.tscn")
+		return
 	_build_layout()
 
 	world = World.new()

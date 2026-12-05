@@ -13,6 +13,8 @@ extends Node3D
 
 signal troll_died
 
+const Look = preload("res://scripts/look.gd")
+
 const STONE := Color(0.56, 0.54, 0.51)
 const DARK_STONE := Color(0.36, 0.34, 0.33)
 const GRASS := Color(0.24, 0.32, 0.22)
@@ -54,7 +56,7 @@ var _time := 0.0
 
 
 func _ready() -> void:
-	_build_sky()
+	add_child(Look.environment())
 	_build_courtyard()
 	_build_troll_hall()
 	_build_pitch()
@@ -158,37 +160,6 @@ func _light(pos: Vector3, color: Color, energy: float, reach: float, parent: Nod
 
 
 # --------------------------------------------------------------- level ----
-
-func _build_sky() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.36, 0.38, 0.48)
-	sky_material.sky_horizon_color = Color(0.82, 0.72, 0.66)
-	sky_material.ground_horizon_color = Color(0.5, 0.45, 0.42)
-	sky_material.ground_bottom_color = Color(0.2, 0.19, 0.18)
-	var sky := Sky.new()
-	sky.sky_material = sky_material
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.7
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.7, 0.66, 0.65)
-	env.fog_density = 0.004
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	add_child(world_env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_color = Color(1.0, 0.92, 0.82)
-	sun.light_energy = 1.25
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
-
 
 ## Start area: a stone courtyard, z 12 to -30, with the yellow door at the end.
 func _build_courtyard() -> void:
@@ -368,7 +339,7 @@ func mark(target: Node3D, height := 3.0) -> void:
 
 
 ## A spell leaves the wand. It bends toward the troll if the troll is roughly ahead.
-func spawn_bolt(origin: Vector3, direction: Vector3) -> void:
+func spawn_bolt(origin: Vector3, direction: Vector3, _caster: Node3D = null) -> void:
 	if troll_hp > 0:
 		var to_troll := troll.global_position + Vector3.UP * 1.8 - origin
 		if direction.angle_to(to_troll) < deg_to_rad(30.0):

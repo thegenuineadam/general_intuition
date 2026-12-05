@@ -1,6 +1,6 @@
 extends Node
 ## Talks to the GI bridge from this repository (python -m gi_harness.bridge),
-## which listens on 127.0.0.1:7777.
+## which listens on 127.0.0.1:7777 (or the port set in `port`).
 ##
 ## Out to the bridge: binary messages, type (1 byte) | length (uint32, big-endian) | payload
 ##   "F" one frame, tightly packed RGB8 at the hello's width x height
@@ -16,9 +16,9 @@ signal moved(dx: float, dy: float)           # mouse movement, already smoothed 
 signal status_changed(text: String)
 
 const HOST := "127.0.0.1"
-const PORT := 7777
 const RETRY_SECONDS := 2.0
 
+var port := 7777            # one bridge per GI player: 7777, 7778, ...
 var enabled := true
 var live := false            # true once the bridge has said hello
 var width := 512             # the picture size GI wants (from the hello)
@@ -55,7 +55,7 @@ func _process(delta: float) -> void:
 			_retry_in = RETRY_SECONDS
 			_tcp = StreamPeerTCP.new()
 			_tcp.big_endian = true
-			_tcp.connect_to_host(HOST, PORT)
+			_tcp.connect_to_host(HOST, port)
 			_connecting = true
 
 

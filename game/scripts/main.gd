@@ -352,7 +352,7 @@ func _on_voice(text: String) -> void:
 		return
 	link.steer(text)
 	director.hold(5.0)   # the spoken order rules briefly; step changes still speak at once
-	_order.text = "VOICE: \"%s\"" % text
+	_order.text = "\"%s\"" % text
 
 
 func _toggle_mic() -> void:

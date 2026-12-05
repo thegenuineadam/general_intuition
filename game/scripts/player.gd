@@ -29,6 +29,9 @@ signal cast_spell(origin: Vector3, direction: Vector3, caster: Node3D)
 
 const Look = preload("res://scripts/look.gd")
 const SHADOW_SHADER := preload("res://shaders/contact_shadow.gdshader")
+const HeroRig = preload("res://scripts/hero_rig.gd")
+const CHARACTER := preload("res://models/character.glb")
+const CHARACTER_SCALE := 0.95     # the model is 2.04 m with its hat
 
 enum Form { WIZARD, BROOM, CAT, FROG, SHEEP }
 const FORM_NAMES := ["WITCH", "BROOM", "CAT", "FROG", "SHEEP"]
@@ -119,7 +122,12 @@ func _ready() -> void:
 	camera.fov = 72
 	camera.current = own_camera
 	_arm.add_child(camera)
-	_models = [_make_witch(false), _make_witch(true), _make_cat(), _make_frog(), _make_sheep()]
+	# The story hero is the skinned character; duels and co-op keep the procedural
+	# witch, whose robe takes the team colour that GI is told to look for.
+	var skinned := robe_color == NAVY
+	_models = [_make_character(false) if skinned else _make_witch(false),
+		_make_character(true) if skinned else _make_witch(true),
+		_make_cat(), _make_frog(), _make_sheep()]
 	for model in _models:
 		add_child(model)
 	# A soft shadow blob under the feet, so the hero looks planted on the ground.
@@ -427,6 +435,9 @@ func _animate(delta: float) -> void:
 		var s := _stretch
 		model.scale = Vector3(1.0 - s * 0.5, (1.0 + s) * (1.0 - 0.3 * _crouch_k), 1.0 - s * 0.5)
 
+	if rig.has("hero"):
+		_animate_character(rig, run)
+		return
 	match form:
 		Form.WIZARD:
 			_animate_witch(rig, run, swing, false)
@@ -477,6 +488,22 @@ func _animate_witch(rig: Dictionary, run: float, swing: float, seated: bool) -> 
 	var rest := 0.35 + swing * 0.15
 	rig["arm_r"].rotation.x = lerpf(rest, 1.5, cast_k)
 	rig["torso"].position.y = 0.9 + absf(sin(_phase)) * 0.03 * run
+
+
+## The skinned character (story mode): its bones are posed by HeroRig.
+func _animate_character(rig: Dictionary, run: float) -> void:
+	var cast_k := 0.0
+	if _cast_t > 0.0:
+		var u := 1.0 - _cast_t / CAST_TIME        # 0 to 1 over the cast
+		cast_k = sin(minf(u * 2.0, 1.0) * PI * 0.5) * (1.0 - maxf(u - 0.6, 0.0) * 2.5)
+	rig["tip"].scale = Vector3.ONE * (1.0 + sin(_t * 8.0) * 0.18 + (0.6 if _cast_t > 0.0 else 0.0))
+	var seated: bool = form == Form.BROOM
+	var fly := clampf(_speed / 12.0, 0.0, 1.0)
+	var air := 0.0 if is_on_floor() or seated else 1.0
+	rig["air"] = lerpf(rig.get("air", 0.0), air, 0.2)
+	rig["hero"].pose(_phase, run, _t, cast_k, rig["air"], seated, fly)
+	if seated:
+		rig["sparks"].emitting = visible and fly > 0.1
 
 
 func _animate_cat(model: Node3D, rig: Dictionary, run: float, delta: float) -> void:
@@ -699,6 +726,32 @@ func _make_witch(seated: bool) -> Node3D:
 	rig["arm_r"] = arm_r
 	rig["tip"] = tip_glow
 
+	if seated:
+		_add_broom(root, rig)
+	else:
+		rig["sparks"] = null
+	root.set_meta("rig", rig)
+	return root
+
+
+## The skinned character from models/character.glb, turned to face -z, with a
+## wand in her right hand. `seated` puts her on a broom (the BROOM form).
+func _make_character(seated: bool) -> Node3D:
+	var root := Node3D.new()
+	var rig := {}
+	var body := _joint(root, Vector3(0, -0.24 if seated else 0.0, 0))
+	body.rotation.y = PI                       # the model faces +z; the hero faces -z
+	body.scale = Vector3.ONE * CHARACTER_SCALE
+	var model: Node3D = CHARACTER.instantiate()
+	body.add_child(model)
+	var skeleton: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	rig["hero"] = HeroRig.new(skeleton)
+	# The wand: a BoneAttachment follows the right hand; the wand runs on past the fingers.
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "RightHand"
+	skeleton.add_child(hand)
+	_part(hand, _cylinder(0.014, 0.02, 0.42), WOOD, Vector3(0, 0.2, 0.02))
+	rig["tip"] = _part(hand, _sphere(0.04), Color(0.9, 0.95, 1.0), Vector3(0, 0.42, 0.02), Vector3.ZERO, 3.0)
 	if seated:
 		_add_broom(root, rig)
 	else:

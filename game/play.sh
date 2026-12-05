@@ -17,6 +17,9 @@ set -u
 cd "$(dirname "$0")/.."                      # the repository root, where .env lives
 GODOT="${GODOT:-$HOME/Applications/Godot.app/Contents/MacOS/Godot}"
 MINUTES="${MINUTES:-10}"
+# Video quality sent to GI: higher = smaller frames. 26 was too big for the
+# venue link (most frames dropped, GI stood still); 42 keeps ~3 KB frames.
+export GI_H264_QP="${GI_H264_QP:-42}"
 LOGS="${TMPDIR:-/tmp}"
 
 MOCK=0
@@ -56,8 +59,20 @@ for (( i = 0; i < PLAYERS; i++ )); do
     fi
     "$BIN" --actions game/actions.json --port $((7777 + i)) --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
   else
-    .venv/bin/python -m gi_harness.bridge --actions game/actions.json --port $((7777 + i)) \
-      --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
+    # The game's RESET ends its GI session ("Q"); the bridge then exits cleanly
+    # and this loop starts a fresh one - a new GI instance - which the game
+    # finds by itself. It stops on an error, or when the minutes are up.
+    (
+      trap 'kill $child 2>/dev/null; exit 0' TERM
+      while :; do
+        .venv/bin/python -m gi_harness.bridge --actions game/actions.json --port $((7777 + i)) \
+          --seconds $((MINUTES * 60)) > "$LOG" 2>&1 &
+        child=$!
+        wait $child || exit 1
+        grep -q " s are up" "$LOG" && exit 0
+        sleep 0.3
+      done
+    ) &
   fi
   PIDS+=($!)
 done

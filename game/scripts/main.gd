@@ -35,6 +35,9 @@ const TITLE_GOLD := Color(1.0, 0.84, 0.55)
 
 # The title intro plays once per launch, not again on each replay.
 static var _intro_done := false
+## "guided" (the game's orders steer GI) or "you" (only your voice does).
+## Static, so F5 and the replay after a win keep it; M goes back to the menu.
+static var _mode := ""
 
 const BG := Color(0.07, 0.07, 0.1)
 const CARD := Color(0.12, 0.12, 0.17)
@@ -94,12 +97,15 @@ var _split_rows: Array[Label] = []
 var _run_elapsed := 0.0
 var _segment_started := 0.0
 var _run_active := false
+var _waiting_to_move := false    # the clock starts when the hero first moves
+var _start_spot := Vector3.ZERO
 var _run_step := 0
 var _run_total := 1
 var _has_started_split := false
 var _frame_clock := 0.0
 var _options := {}
 var _crosshair: Control
+var _menu: Control
 
 
 func _ready() -> void:
@@ -130,6 +136,7 @@ func _ready() -> void:
 	link.button.connect(_on_gi_button)
 	link.moved.connect(_on_gi_moved)
 	link.status_changed.connect(_on_status)
+	link.hello_received.connect(_on_new_gi)
 	if link.live:
 		_status.text = "GI connected"
 
@@ -143,11 +150,16 @@ func _ready() -> void:
 	_on_form(player.form)
 	var stage := int(_options.get("stage", "0"))
 	director._go_home(director.steps[stage])   # start facing the way to go
-	var want_intro := _options.has("intro") or (not _intro_done and stage == 0 and not _options.has("shot"))
-	if want_intro:
-		_play_intro(stage)
+	if _options.has("mode"):
+		_mode = "you" if str(_options["mode"]) in ["you", "voice"] else "guided"
+	elif _options.has("menu"):
+		_mode = ""                         # --menu: always open on the menu
+	elif _mode == "" and (_options.has("shot") or stage != 0):
+		_mode = "guided"
+	if _mode == "":
+		_show_menu.call_deferred(stage)
 	else:
-		director.start(stage)
+		_start_mode(stage)
 
 	# Voice steering: game/voice_steer.py sends spoken orders over UDP.
 	_voice = preload("res://scripts/voice.gd").new()
@@ -157,6 +169,61 @@ func _ready() -> void:
 
 	if _options.has("shot"):
 		_take_test_shot(str(_options["shot"]), float(_options.get("wait", "3")))
+
+
+## The main menu, over the game picture: pick who tells GI what to do.
+func _show_menu(stage: int) -> void:
+	player.frozen_for = INF
+	_crosshair.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_order.text = "Choose a mode"
+	_step.text = "MAIN MENU"
+	var menu := ColorRect.new()
+	menu.color = Color(0.03, 0.02, 0.06, 0.82)
+	menu.size = Vector2(GAME_W, GAME_H)
+	add_child(menu)
+	var title := _label("WITCH TRIALS", 110, TITLE_GOLD, menu, Vector2(0, 120), GAME_W)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_outline_color", Color(0.15, 0.08, 0.02))
+	title.add_theme_constant_override("outline_size", 16)
+	var sub := _label("played live by General Intuition", 30, Color(0.95, 0.9, 0.82), menu, Vector2(0, 260), GAME_W)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var choices := [
+		["guided", "GUIDED", "The game tells GI each step: \"Run to the yellow door\" ..."],
+		["you", "YOU TALK", "No game orders. Hold V and tell GI what to do yourself."],
+	]
+	for i in choices.size():
+		var pick: String = choices[i][0]
+		var button := Button.new()
+		button.text = choices[i][1]
+		button.position = Vector2(GAME_W / 2.0 - 260, 360 + i * 170)
+		button.size = Vector2(520, 96)
+		button.add_theme_font_size_override("font_size", 44)
+		button.pressed.connect(func():
+			menu.queue_free()
+			_mode = pick
+			_start_mode(stage))
+		menu.add_child(button)
+		var hint := _label(choices[i][2], 24, Color(0.8, 0.8, 0.88), menu, Vector2(0, 462 + i * 170), GAME_W)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var keys := _label("1 or 2 picks a mode    -    M comes back here", 20, MUTED, menu, Vector2(0, GAME_H - 60), GAME_W)
+	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_menu = menu
+
+
+## Start the level in the chosen mode (after the menu, or straight away on F5).
+func _start_mode(stage: int) -> void:
+	_menu = null
+	director.speak = _mode != "you"
+	_crosshair.visible = true
+	player.frozen_for = 0.0
+	if _mode == "you":
+		link.steer("")                 # clear any order left from guided play
+	var want_intro := _options.has("intro") or (not _intro_done and stage == 0 and not _options.has("shot"))
+	if want_intro:
+		_play_intro(stage)
+	else:
+		director.start(stage)
 
 
 ## The opening: the camera swoops down over the castle to the witch while the
@@ -273,6 +340,8 @@ func _on_gi_moved(dx: float, dy: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _menu != null and event is InputEventMouseButton:
+		return                             # the menu's buttons take the clicks
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -292,6 +361,13 @@ func _input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.physical_keycode == KEY_F5:
 			get_tree().reload_current_scene()
+		elif event.physical_keycode == KEY_R and _menu == null:
+			_reset()
+		elif event.physical_keycode == KEY_M:
+			_open_menu()
+		elif _menu != null and event.physical_keycode in [KEY_1, KEY_2]:
+			var buttons := _menu.find_children("*", "Button", false, false)
+			buttons[0 if event.physical_keycode == KEY_1 else 1].pressed.emit()
 
 
 func _process(delta: float) -> void:
@@ -302,6 +378,12 @@ func _process(delta: float) -> void:
 		_crosshair.visible = can_cast
 		if can_cast:
 			_crosshair.position = player.camera.unproject_position(aim)
+	if _waiting_to_move:
+		var moved := player.global_position - _start_spot
+		moved.y = 0.0
+		if moved.length() > 0.3:       # GI (or you) has set off: start the clock
+			_waiting_to_move = false
+			_run_active = true
 	if _run_active:
 		_run_elapsed += delta
 		if _run_timer:
@@ -349,7 +431,7 @@ func _exit_tree() -> void:
 	# The link outlives this scene: let go of it before the next round connects again.
 	if link == null:
 		return
-	for connection in [[link.button, _on_gi_button], [link.moved, _on_gi_moved], [link.status_changed, _on_status]]:
+	for connection in [[link.button, _on_gi_button], [link.moved, _on_gi_moved], [link.status_changed, _on_status], [link.hello_received, _on_new_gi]]:
 		if connection[0].is_connected(connection[1]):
 			connection[0].disconnect(connection[1])
 
@@ -359,6 +441,35 @@ func _on_voice(text: String) -> void:
 	link.steer(text)
 	director.hold(5.0)   # the spoken order rules briefly; step changes still speak at once
 	_order.text = "\"%s\"" % text
+
+
+## Back to the main menu (keeps the GI session; pick a mode to play again).
+func _open_menu() -> void:
+	if _menu != null:
+		return
+	_mode = ""
+	link.steer("")
+	get_tree().reload_current_scene()
+
+
+## Restart the level from step 1 in the same mode, with a brand-new GI: the
+## old session ends ("Q"), play.sh starts a fresh one, and the link finds it
+## by itself a few seconds later. Without play.sh (no bridge restarts), use
+## --keep-gi to only clear GI's context instead.
+func _reset() -> void:
+	if _options.has("keep-gi") or not link.live:
+		link.reset()
+	else:
+		link.quit()
+		_status.text = "starting a new GI..."
+	get_tree().reload_current_scene()
+
+
+## A (new) GI session just came up, e.g. after RESET: give it the current
+## order at once instead of waiting for the next repeat.
+func _on_new_gi(_hello: Dictionary) -> void:
+	if director != null and director.speak and director.step >= 0 and not director.done:
+		director._say()
 
 
 func _toggle_mic() -> void:
@@ -378,10 +489,15 @@ func _update_mic_button() -> void:
 
 
 func _on_order(text: String, step: int, total: int) -> void:
-	_order.text = "\"%s\"" % text
-	_step.text = "STEP %d OF %d   -   ORDER TO GI" % [step, total]
+	if _mode == "you":
+		_order.text = "Goal: %s" % text
+		_step.text = "STEP %d OF %d   -   HOLD V AND TELL GI" % [step, total]
+	else:
+		_order.text = "\"%s\"" % text
+		_step.text = "STEP %d OF %d   -   ORDER TO GI" % [step, total]
 	if not _has_started_split:
-		_run_active = true
+		_waiting_to_move = true        # not yet: the clock waits for the first move
+		_start_spot = player.global_position
 	if _has_started_split and step - 1 > _run_step:
 		_record_split(_run_step)
 		_segment_started = _run_elapsed
@@ -397,9 +513,11 @@ func _on_form(form: int) -> void:
 	_form.text = FORM_HINTS[form]
 
 
-func _on_finished(seconds: float) -> void:
+func _on_finished(_seconds: float) -> void:
+	# Our own clock, which started at the first move, not at the first order.
+	var seconds := _run_elapsed
 	_run_active = false
-	_run_elapsed = seconds
+	_waiting_to_move = false
 	_run_timer.text = "✦  %02d:%02d.%d" % [int(seconds) / 60, int(seconds) % 60, int(fmod(seconds, 1.0) * 10.0)]
 	if _has_started_split:
 		_record_split(_run_step)
@@ -571,6 +689,25 @@ func _build_layout() -> void:
 	_mic_button.pressed.connect(_toggle_mic)
 	bar.add_child(_mic_button)
 	_update_mic_button()
+
+	# Reset: start the level again and wipe GI's memory, in the same mode.
+	var reset_button := Button.new()
+	reset_button.text = "RESET (R)"
+	reset_button.position = Vector2(bar.size.x - 300, 92)
+	reset_button.size = Vector2(268, 56)
+	reset_button.focus_mode = Control.FOCUS_NONE
+	reset_button.add_theme_font_size_override("font_size", 24)
+	reset_button.pressed.connect(_reset)
+	bar.add_child(reset_button)
+
+	var menu_button := Button.new()
+	menu_button.text = "MENU (M)"
+	menu_button.position = Vector2(bar.size.x - 300, 160)
+	menu_button.size = Vector2(268, 44)
+	menu_button.focus_mode = Control.FOCUS_NONE
+	menu_button.add_theme_font_size_override("font_size", 20)
+	menu_button.pressed.connect(_open_menu)
+	bar.add_child(menu_button)
 
 	# Right panel: what GI sees and does.
 	var x := GAME_W + 20.0

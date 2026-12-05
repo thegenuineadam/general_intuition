@@ -522,8 +522,9 @@ func _build_pitch() -> void:
 	_slab(Vector3(116, 8.0, 71), Vector3(122, 9.5, 91), STONE)
 	_slab(Vector3(116, 0, 71), Vector3(122, 8.0, 74), DARK_STONE)
 	_slab(Vector3(116, 0, 88), Vector3(122, 8.0, 91), DARK_STONE)
-	# Torches along the pitch walls.
-	for x in [40.0, 80.0, 120.0, 150.0]:
+	# Torches along the pitch walls. None at x 40: that one sat beside the
+	# gate, on the way down to the red broom, and its orange flame drew GI off.
+	for x in [80.0, 120.0, 150.0]:
 		_torch(Vector3(x, 3.2, -3.4), Vector3(0, 0, 1))
 	for x in [30.0, 70.0, 110.0, 140.0]:
 		_torch(Vector3(x, 3.2, 109.4), Vector3(0, 0, -1))

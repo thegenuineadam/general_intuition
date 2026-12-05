@@ -78,6 +78,12 @@ func steer(text: String) -> void:
 		_send(83, text.to_utf8_buffer())   # "S"
 
 
+## Wipe GI's memory of the game so far (the session stays up).
+func reset() -> void:
+	if live:
+		_send(82, PackedByteArray())   # "R"
+
+
 ## Tell the bridge to end the session.
 func quit() -> void:
 	if live:

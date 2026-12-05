@@ -24,6 +24,9 @@ var step := -1
 var done := false
 
 var _say_timer := 0.0
+## false in the "you talk" mode: the steps, targets and markers still run, but
+## GI gets no orders from here - only what you say.
+var speak := true
 var _say_index := 0
 var _started_ms := 0
 
@@ -129,6 +132,10 @@ func _say() -> void:
 	var wordings: Array = s["say"]
 	var text: String = wordings[_say_index % wordings.size()]
 	_say_index += 1
+	if not speak:
+		_say_timer = INF              # show each goal once, never repeat it to GI
+		order_changed.emit(wordings[0], step + 1, steps.size())
+		return
 	_say_timer = SAY_AGAIN
 	link.steer(text)
 	order_changed.emit(text, step + 1, steps.size())
@@ -208,7 +215,8 @@ func _physics_process(delta: float) -> void:
 		if step == steps.size() - 1:
 			done = true
 			world.mark(null)
-			link.steer("Wave")
+			if speak:
+				link.steer("Wave")
 			finished.emit((Time.get_ticks_msec() - _started_ms) / 1000.0)
 			return
 		_begin(step + 1)
